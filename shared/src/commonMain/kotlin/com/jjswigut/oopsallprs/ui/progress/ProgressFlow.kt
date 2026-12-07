@@ -66,7 +66,8 @@ fun ProgressFlow(
     onOpenTrain: () -> Unit = {},
     onOpenRecentTrainingRecords: () -> Unit = {},
     onCloseRecentTrainingRecords: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAskAi: (() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     val routeKey = state.selectedEvidence?.recordId?.value
@@ -130,7 +131,8 @@ fun ProgressFlow(
         RecentTrainingCard(
             review = state.recentTrainingReview,
             onOpenTrain = onOpenTrain,
-            onOpenRecords = onOpenRecentTrainingRecords
+            onOpenRecords = onOpenRecentTrainingRecords,
+            onAskAi = onAskAi
         )
         OverallEvidenceCard(state.overallReadings, onSelectReading)
         ExerciseGroupsCard(
@@ -144,7 +146,8 @@ fun ProgressFlow(
 private fun RecentTrainingCard(
     review: RecentTrainingReview?,
     onOpenTrain: () -> Unit,
-    onOpenRecords: () -> Unit
+    onOpenRecords: () -> Unit,
+    onAskAi: (() -> Unit)?
 ) {
     FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
         SectionLabel("Recent training")
@@ -169,6 +172,7 @@ private fun RecentTrainingCard(
             }
             FoundationTextAction("Train", onOpenTrain)
         }
+        onAskAi?.let { FoundationTextAction("Ask my AI about my progress", onClick = it) }
     }
 }
 

@@ -142,7 +142,11 @@ fun RoutineEditorFlow(
                 style = FitButtonStyle.Secondary
             )
             FitButton(
-                text = if (draft.isSaving) "Saving" else "Save",
+                text = when {
+                    draft.isSaving -> "Saving"
+                    draft.isImported -> "Save template"
+                    else -> "Save"
+                },
                 onClick = onSave,
                 modifier = Modifier.weight(1f),
                 enabled = draft.canSave,

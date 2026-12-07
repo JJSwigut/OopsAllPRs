@@ -626,7 +626,7 @@ class ProfileStateHolder(
         _state.value = _state.value.copy(reduceMotion = enabled)
     }
 
-    private suspend fun requireFullAccess(gate: FullAccessGate): FoundationError? = storeMutex.withLock {
+    internal suspend fun requireFullAccess(gate: FullAccessGate): FoundationError? = storeMutex.withLock {
         val access = fullAccess ?: return@withLock null
         val result = access.checkGate(gate)
         if (result.allowed) {
