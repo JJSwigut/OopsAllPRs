@@ -35,7 +35,10 @@ tools/ios_release_package.sh
 On the Mac mini, use the same macOS account for ADB and Codex. The installer
 uses Python 3.8+ and your Android SDK. Update SDK Platform-Tools to 37.0.0 or
 later for ADB Wi-Fi 2.0 on Android 17. If ADB lives in a custom location, set
-`ADB=/absolute/path/to/adb`.
+`ADB=/absolute/path/to/adb`. Gradle uses your configured SDK if present.
+Otherwise, the installer checks the SDK containing ADB and the default macOS
+SDK location. That lets separate worktrees build without their own
+`local.properties` on a standard Mac SDK installation.
 
 1. On the Pixel, open **Developer options → Wireless debugging** while on home
    Wi-Fi. Allow that network and pair the Mac once if it is missing from
@@ -53,12 +56,22 @@ later for ADB Wi-Fi 2.0 on Android 17. If ADB lives in a custom location, set
 
 3. Open **Remote** in ChatGPT on the Pixel, choose the Mac mini, and open a
    session for this repository. Ask it to install the current changes on the
-   Pixel. Leave the Mac awake and connected to the home network.
+   Pixel, or say "Install PR #123 on my Pixel." Leave the Mac awake and
+   connected to the home network. The session needs access to the Mac's local
+   ADB server and Gradle cache.
+
+To build a PR from a different worktree, use the installer in a checkout that
+has it and pass the path of the PR worktree. This also works for PRs that
+predate the installer.
+
+```sh
+tools/install-pixel install --project-root /absolute/path/to/pr-worktree
+```
 
 The command installs **Oops All PRs Debug** and targets the enrolled Pixel.
 It can rediscover the Pixel's current ADB port using the existing pairing. If
 the script reports the Pixel is offline, turn on Wireless debugging from Quick
-Settings and retry with `tools/install-pixel install --skip-build`. If discovery
+Settings and retry the same install command with `--skip-build`. If discovery
 still fails, append `--connect IP:PORT` using the address on the main Wireless
 debugging screen. Run `tools/install-pixel status` after switching Wi-Fi off and
 back on to verify reconnecting.

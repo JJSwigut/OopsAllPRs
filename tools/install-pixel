@@ -11,9 +11,10 @@ import time
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEBUG_APK = REPO_ROOT / "androidApp/build/outputs/apk/debug/androidApp-debug.apk"
+DEBUG_APK = Path("androidApp/build/outputs/apk/debug/androidApp-debug.apk")
 CONFIG = Path.home() / ".config" / "pixel-install" / "serial"
 CONNECT_SERVICE = "_adb-tls-connect._tcp"
+MAC_SDK = Path.home() / "Library/Android/sdk"
 
 
 def find_adb():
@@ -22,13 +23,26 @@ def find_adb():
         if os.environ.get(variable):
             candidates.append(Path(os.environ[variable]) / "platform-tools" / "adb")
     candidates += [
-        Path.home() / "Library/Android/sdk/platform-tools/adb",
+        MAC_SDK / "platform-tools" / "adb",
         shutil.which("adb"),
     ]
     for candidate in filter(None, candidates):
         if Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return str(Path(candidate).resolve())
     raise RuntimeError("ADB is missing. Install Android SDK Platform-Tools on the Mac mini.")
+
+
+def build_environment(adb):
+    env = os.environ.copy()
+    if env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT"):
+        return env
+
+    # A standalone adb binary may be on PATH without belonging to an SDK.
+    for sdk in (Path(adb).parent.parent, MAC_SDK):
+        if (sdk / "platforms").is_dir() and (sdk / "platform-tools/adb").is_file():
+            env["ANDROID_HOME"] = str(sdk)
+            break
+    return env
 
 
 def adb_output(adb, *args, check=True):
@@ -109,6 +123,10 @@ def main():
     enrollment.add_argument("transport", help="First column from adb devices -l")
     status = action.add_parser("status", help="Find the enrolled Pixel over Wi-Fi")
     install = action.add_parser("install", help="Build and install the Oops All PRs debug APK")
+    install.add_argument(
+        "--project-root", type=Path, default=REPO_ROOT, metavar="PATH",
+        help="Build from this Oops All PRs checkout or PR worktree",
+    )
     install.add_argument("--skip-build", action="store_true", help="Install the existing debug APK")
     for command in (status, install):
         command.add_argument("--connect", metavar="IP:PORT", help="Current wireless debugging endpoint")
@@ -122,16 +140,25 @@ def main():
         if not CONFIG.is_file() or not (serial := CONFIG.read_text().strip()):
             raise RuntimeError("Enroll the Pixel once with `tools/install-pixel enroll ADB_TRANSPORT`.")
         if args.action == "install":
+            project_root = args.project_root.expanduser().resolve()
+            if not (project_root / "gradlew").is_file():
+                raise RuntimeError(f"No Gradle wrapper at {project_root}. Select an Oops All PRs checkout.")
+            apk = project_root / DEBUG_APK
             if not args.skip_build:
-                subprocess.run(["./gradlew", ":androidApp:assembleDebug"], cwd=REPO_ROOT, check=True)
-            if not DEBUG_APK.is_file():
-                raise RuntimeError(f"Debug APK not found: {DEBUG_APK}. Run install without --skip-build.")
+                print(f"Building Oops All PRs Debug from {project_root}", flush=True)
+                subprocess.run(
+                    ["./gradlew", ":androidApp:assembleDebug"],
+                    cwd=project_root, env=build_environment(adb), check=True,
+                )
+            if not apk.is_file():
+                raise RuntimeError(f"Debug APK not found: {apk}. Run install without --skip-build.")
+            print(f"Debug APK ready at {apk}", flush=True)
 
         transport = wireless_transport(adb, serial, args.connect)
         if args.action == "status":
             print(f"Enrolled Pixel is connected over Wi-Fi ({transport}).")
         else:
-            subprocess.run([adb, "-s", transport, "install", "-r", str(DEBUG_APK)],
+            subprocess.run([adb, "-s", transport, "install", "-r", str(apk)],
                            timeout=300, check=True)
         return 0
     except subprocess.TimeoutExpired as error:
