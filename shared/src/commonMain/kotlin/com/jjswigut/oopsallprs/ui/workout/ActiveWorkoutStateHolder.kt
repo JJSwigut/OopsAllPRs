@@ -30,6 +30,8 @@ import com.jjswigut.oopsallprs.domain.usecase.PreviousWorkoutDefaultsUseCase
 import com.jjswigut.oopsallprs.domain.usecase.SetLoggingUseCases
 import com.jjswigut.oopsallprs.domain.usecase.WorkoutLifecycleUseCases
 import com.jjswigut.oopsallprs.domain.validation.FoundationError
+import com.jjswigut.oopsallprs.ui.voice.VoiceSetCommand
+import com.jjswigut.oopsallprs.ui.voice.acceptsVoiceSet
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Clock
@@ -208,24 +210,66 @@ class ActiveWorkoutStateHolder(
         }
     }
 
-    suspend fun confirmDraft(exerciseInstanceId: FoundationId): FoundationResult<ExerciseSet> {
+    suspend fun confirmDraft(exerciseInstanceId: FoundationId): FoundationResult<ExerciseSet> =
+        confirmDraft(exerciseInstanceId, null)
+
+    internal suspend fun confirmVoiceSet(
+        workoutId: FoundationId,
+        exerciseInstanceId: FoundationId,
+        command: VoiceSetCommand.LogNamed
+    ): FoundationResult<ExerciseSet> {
+        if (activeWorkoutId != workoutId || _state.value.isSaving) {
+            return foundationFailure(FoundationError.Conflict("The active workout changed or a set is saving."))
+        }
+        val view = _state.value.workout
+        val block = view?.exerciseBlocks?.firstOrNull { it.exerciseInstanceId == exerciseInstanceId }
+            ?: return foundationFailure(FoundationError.NotFound("This exercise is no longer in the workout."))
+        if (block.circuitProgress?.isComplete == true ||
+            (block.groupId != null && view.focus?.exerciseInstanceId != exerciseInstanceId)
+        ) {
+            return foundationFailure(FoundationError.Validation("Use voice to log the current exercise in a circuit."))
+        }
+        if (!block.draft.loggingConfiguration.acceptsVoiceSet(command)) {
+            return foundationFailure(FoundationError.Validation("Those values don’t match how this exercise is tracked."))
+        }
+        return confirmDraft(exerciseInstanceId, command)
+    }
+
+    private suspend fun confirmDraft(
+        exerciseInstanceId: FoundationId,
+        command: VoiceSetCommand.LogNamed?
+    ): FoundationResult<ExerciseSet> {
         val workoutId = activeWorkoutId
             ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
         val view = _state.value.workout
             ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
         val block = view.exerciseBlocks.firstOrNull { it.exerciseInstanceId == exerciseInstanceId }
             ?: return foundationFailure(FoundationError.NotFound("Exercise not found: $exerciseInstanceId"))
-        val draft = block.draft
-        if (draft.isPending) {
+        val originalDraft = block.draft
+        if (originalDraft.isPending) {
             return foundationFailure(FoundationError.Conflict("Set is already saving"))
         }
+        val draft = if (command == null) originalDraft else originalDraft.copy(
+            reps = command.reps,
+            weight = command.weight,
+            durationMs = command.durationMs,
+            weightInput = null,
+            distanceMeters = command.distanceMeters,
+            distanceInput = null,
+            observedEffort = null,
+            effortInput = null,
+            timerStartedAt = null,
+            previewDurationMs = null,
+            inputError = null,
+            prefillHint = null
+        )
         validateDraft(draft)?.let { error ->
-            setDraft(draft.copy(inlineError = error.message))
+            if (command == null) setDraft(draft.copy(inlineError = error.message))
             return foundationFailure(error)
         }
 
-        setDraft(draft.copy(isPending = true, inlineError = null))
         _state.value = _state.value.copy(isSaving = true, errorMessage = null)
+        setDraft(originalDraft.copy(isPending = true, inlineError = null))
         val loggedAt = Clock.System.now()
         val result = setLogging.confirmSet(
             activeWorkoutId = workoutId,
@@ -242,7 +286,7 @@ class ActiveWorkoutStateHolder(
 
         return when (result) {
             is FoundationResult.Failure -> {
-                setDraft(draft.copy(isPending = false, inlineError = result.error.message))
+                setDraft(originalDraft.copy(isPending = false, inlineError = result.error.message))
                 _state.value = _state.value.copy(isSaving = false, errorMessage = result.error.message)
                 result
             }

@@ -87,7 +87,11 @@ interface ExerciseRepository {
     suspend fun all(): List<ExerciseCatalogItem>
     suspend fun exercise(id: FoundationId): ExerciseCatalogItem?
     suspend fun userCreatedExercises(): List<ExerciseCatalogItem>
-    suspend fun saveSeedItems(items: List<ExerciseCatalogItem>, import: ExerciseSeedImport): FoundationResult<ExerciseSeedImport>
+    suspend fun saveSeedItems(
+        items: List<ExerciseCatalogItem>,
+        import: ExerciseSeedImport,
+        loggingDefaultsOnly: Set<String> = emptySet()
+    ): FoundationResult<ExerciseSeedImport>
     suspend fun saveUserExercise(item: ExerciseCatalogItem): FoundationResult<ExerciseCatalogItem>
     suspend fun updateUserExercise(item: ExerciseCatalogItem): FoundationResult<ExerciseCatalogItem>
     suspend fun archiveUserExercise(id: FoundationId, now: Instant): FoundationResult<Unit>

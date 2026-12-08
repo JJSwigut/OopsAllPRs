@@ -35,6 +35,10 @@
 	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.healthcare-fitness</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a short voice command when you tap the microphone during a workout.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe workout commands on this device so you can log sets by voice.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UILaunchScreen</key>
