@@ -38,7 +38,8 @@ struct SharedAppView: UIViewControllerRepresentable {
             developerToolsEnabled: developerToolsEnabled,
             fullAccessBilling: billingAdapter,
             restAlertScheduler: restAlertScheduler,
-            activeWorkoutOpenRequest: activeWorkoutOpenRequest
+            activeWorkoutOpenRequest: activeWorkoutOpenRequest,
+            workoutVoicePlatform: WorkoutVoiceAdapter()
         )
         container.addChild(sharedController)
         container.view.addSubview(sharedController.view)

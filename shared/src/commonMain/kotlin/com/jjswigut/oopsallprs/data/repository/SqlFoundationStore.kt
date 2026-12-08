@@ -771,21 +771,38 @@ class SqlFoundationStore(
 
     override suspend fun saveSeedItems(
         items: List<ExerciseCatalogItem>,
-        import: ExerciseSeedImport
+        import: ExerciseSeedImport,
+        loggingDefaultsOnly: Set<String>
     ): FoundationResult<ExerciseSeedImport> {
-        ensureConfigurationsStored(items.map(ExerciseCatalogItem::defaultLoggingConfiguration))
-            ?.let { return foundationFailure(it) }
+        val canonicalConfigurations = mutableMapOf<LoggingConfigurationId, LoggingConfiguration>()
+        for (configuration in items.map(ExerciseCatalogItem::defaultLoggingConfiguration).distinctBy { it.id }) {
+            when (val saved = saveLoggingConfiguration(configuration)) {
+                is FoundationResult.Failure -> return saved
+                is FoundationResult.Success -> canonicalConfigurations[configuration.id] = saved.value
+            }
+        }
         database.transaction {
-            items.forEach { item ->
+            items.forEach { requested ->
+                val configuration = canonicalConfigurations.getValue(requested.defaultLoggingConfiguration.id)
+                val item = requested.copy(defaultLoggingConfiguration = configuration)
                 val existing = exerciseQueries.selectExerciseByCanonicalName(item.canonicalName).executeAsOneOrNull()
                 when {
                     existing == null -> exerciseQueries.insertExercise(item)
                     !existing.is_user_created.toBooleanFlag() -> {
                         // Unknown future or malformed persisted definitions are preserved for a newer reader.
                         existing.toExerciseCatalogItemOrNull()?.let { existingItem ->
-                            exerciseQueries.insertExercise(
-                                item.copy(id = existingItem.id, createdAt = existingItem.createdAt)
-                            )
+                            if (item.canonicalName in loggingDefaultsOnly) {
+                                exerciseQueries.updateSeedLoggingDefault(
+                                    default_logging_configuration_id = configuration.id.value,
+                                    updated_at = item.updatedAt.toDbLong(),
+                                    id = existingItem.id.value,
+                                    previous_configuration_id = LegacyLoggingConfigurations.weighted.id.value
+                                )
+                            } else {
+                                exerciseQueries.insertExercise(
+                                    item.copy(id = existingItem.id, createdAt = existingItem.createdAt)
+                                )
+                            }
                         }
                     }
                 }

@@ -94,7 +94,8 @@ fun ActiveWorkoutFlow(
     onDismiss: () -> Unit,
     weightUnit: WeightUnit = WeightUnit.KILOGRAMS,
     weightStepAmount: Double = weightStep(weightUnit),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    voiceControl: (@Composable () -> Unit)? = null
 ) {
     val hasRunningTimedDraft = state.workout?.exerciseBlocks.orEmpty().any { it.draft.isTimerRunning }
     val shouldTick = state.workout?.isTimerStarted == true ||
@@ -198,6 +199,7 @@ fun ActiveWorkoutFlow(
         }
 
         state.workout?.let { workout ->
+            if (state.editDraft == null) voiceControl?.invoke()
             ActiveWorkoutBottomBar(
                 state = state,
                 workout = workout,

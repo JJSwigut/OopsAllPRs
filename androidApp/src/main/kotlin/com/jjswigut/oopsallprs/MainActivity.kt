@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.jjswigut.oopsallprs.android.BuildConfig
+import com.jjswigut.oopsallprs.voice.AndroidWorkoutVoiceInput
 import com.jjswigut.oopsallprs.platform.FileExportHandoff
 import com.jjswigut.oopsallprs.platform.BackupDocumentHandoff
 import com.jjswigut.oopsallprs.platform.FullAccessBillingHandoff
@@ -16,6 +17,7 @@ import com.jjswigut.oopsallprs.ui.navigation.ActiveWorkoutOpenRequest
 class MainActivity : ComponentActivity() {
     private val activeWorkoutOpenRequest = ActiveWorkoutOpenRequest()
     private lateinit var fullAccessBillingHandoff: FullAccessBillingHandoff
+    private lateinit var workoutVoiceInput: AndroidWorkoutVoiceInput
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,6 +26,7 @@ class MainActivity : ComponentActivity() {
         val fileExportHandoff = FileExportHandoff(this)
         val backupDocumentHandoff = BackupDocumentHandoff(this)
         fullAccessBillingHandoff = FullAccessBillingHandoff(this)
+        workoutVoiceInput = AndroidWorkoutVoiceInput(this)
         val restNotificationScheduler = RestNotificationScheduler(this)
 
         setContent {
@@ -34,7 +37,8 @@ class MainActivity : ComponentActivity() {
                 fullAccessBilling = fullAccessBillingHandoff,
                 restAlertScheduler = restNotificationScheduler,
                 activeWorkoutOpenRequest = activeWorkoutOpenRequest,
-                developerToolsEnabled = BuildConfig.DEBUG
+                developerToolsEnabled = BuildConfig.DEBUG,
+                workoutVoiceInput = workoutVoiceInput
             )
         }
     }
@@ -46,9 +50,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try {
-            fullAccessBillingHandoff.dispose()
+            workoutVoiceInput.close()
         } finally {
-            super.onDestroy()
+            try {
+                fullAccessBillingHandoff.dispose()
+            } finally {
+                super.onDestroy()
+            }
         }
     }
 

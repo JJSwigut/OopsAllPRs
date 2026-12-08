@@ -50,13 +50,17 @@ import com.jjswigut.oopsallprs.ui.progress.ProgressFlow
 import com.jjswigut.oopsallprs.ui.routine.RoutineEditorFlow
 import com.jjswigut.oopsallprs.ui.workout.ActiveWorkoutFlow
 import com.jjswigut.oopsallprs.ui.workout.WorkoutHomeFlow
+import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceCommands
+import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceControl
+import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceInput
 import kotlinx.coroutines.launch
 
 @Composable
 fun AppShell(
     appState: AppState,
     activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    workoutVoiceInput: WorkoutVoiceInput? = null
 ) {
     val scope = rememberCoroutineScope()
     val shellState by appState.navigation.state.collectAsState()
@@ -386,7 +390,19 @@ fun AppShell(
                     onShowExerciseOverview = { appState.activeWorkout.showExerciseOverview() },
                     onDismiss = { scope.launch { appState.navigation.dismissActiveWorkout() } },
                     weightUnit = profileState.weightUnit,
-                    weightStepAmount = profileState.weightStep
+                    weightStepAmount = profileState.weightStep,
+                    voiceControl = workoutVoiceInput?.let { input ->
+                        {
+                            activeWorkoutState.workout?.workoutId?.let { workoutId ->
+                                val commands = remember(appState) {
+                                    WorkoutVoiceCommands(appState.activeWorkout, appState.exerciseCatalog, appState.exerciseLoggingConfiguration)
+                                }
+                                WorkoutVoiceControl(workoutId, input, commands, profileState.weightUnit) {
+                                    appState.refreshActiveSession()
+                                }
+                            }
+                        }
+                    }
                 )
                 if (exercisePickerState.isOpen) {
                     Box(

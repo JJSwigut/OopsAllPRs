@@ -333,7 +333,8 @@ class InMemoryFoundationStore :
 
     override suspend fun saveSeedItems(
         items: List<ExerciseCatalogItem>,
-        import: ExerciseSeedImport
+        import: ExerciseSeedImport,
+        loggingDefaultsOnly: Set<String>
     ): FoundationResult<ExerciseSeedImport> {
         items.forEach { item ->
             immutableConfigurationConflict(item.defaultLoggingConfiguration)?.let {
@@ -344,7 +345,15 @@ class InMemoryFoundationStore :
             loggingConfigurationById[item.defaultLoggingConfiguration.id] = item.defaultLoggingConfiguration
             val existing = exercises[item.canonicalName]
             if (existing == null || !existing.isUserCreated) {
-                exercises[item.canonicalName] = if (existing == null) {
+                exercises[item.canonicalName] = if (existing != null && item.canonicalName in loggingDefaultsOnly) {
+                    if (existing.defaultLoggingConfiguration == LegacyLoggingConfigurations.weighted) {
+                        existing.copy(
+                            defaultLoggingConfiguration = item.defaultLoggingConfiguration,
+                            definitionRevision = ExerciseDefinitionRevision(existing.definitionRevision.value + 1L),
+                            updatedAt = item.updatedAt
+                        )
+                    } else existing
+                } else if (existing == null) {
                     item.copy(
                         isUserCreated = false,
                         origin = ExerciseDefinitionOrigin.SEED
