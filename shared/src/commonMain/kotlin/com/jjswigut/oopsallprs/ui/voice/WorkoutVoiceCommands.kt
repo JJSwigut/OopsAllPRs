@@ -15,6 +15,10 @@ import com.jjswigut.oopsallprs.domain.usecase.ExerciseCatalogUseCases
 import com.jjswigut.oopsallprs.domain.usecase.ExerciseLoggingConfigurationUseCases
 import com.jjswigut.oopsallprs.domain.validation.FoundationError
 import com.jjswigut.oopsallprs.ui.workout.ActiveWorkoutStateHolder
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal sealed interface VoiceCommandResult {
     data class Done(val message: String) : VoiceCommandResult
@@ -29,7 +33,8 @@ internal sealed interface VoiceCommandResult {
     data class Choose(
         val command: VoiceSetCommand.LogNamed,
         val options: List<VoiceExerciseChoice>,
-        val canCreate: Boolean
+        val canCreate: Boolean,
+        val requireConfirmation: Boolean = false
     ) : VoiceCommandResult
 }
 
@@ -76,7 +81,7 @@ internal class WorkoutVoiceCommands(
                     activeMatches.size > 1 -> VoiceCommandResult.Choose(
                         command, activeMatches.map {
                             VoiceExerciseChoice.Active(it.exerciseInstanceId, "${it.displayName} • Exercise ${it.position.value + 1}")
-                        }, canCreate = false
+                        }, canCreate = false, requireConfirmation = requireConfirmation
                     )
                     else -> chooseFromCatalog(workoutId, command, name, requireConfirmation)
                 }
@@ -96,7 +101,10 @@ internal class WorkoutVoiceCommands(
             return log(workoutId, VoiceExerciseChoice.Catalog(exact.single()), command, requireConfirmation)
         }
         val suggestions = exact.ifEmpty { items.suggestVoiceExercises(name) }
-        return VoiceCommandResult.Choose(command, suggestions.map { VoiceExerciseChoice.Catalog(it) }, canCreate = exact.isEmpty())
+        return VoiceCommandResult.Choose(
+            command, suggestions.map { VoiceExerciseChoice.Catalog(it) },
+            canCreate = exact.isEmpty(), requireConfirmation = requireConfirmation
+        )
     }
 
     suspend fun createAndLog(workoutId: FoundationId, command: VoiceSetCommand.LogNamed): VoiceCommandResult {
@@ -105,13 +113,19 @@ internal class WorkoutVoiceCommands(
             .matchVoiceExercise(voiceCatalogName(command.exercise))
         if (existing.isNotEmpty()) return execute(workoutId, command)
         val name = command.exercise.replaceFirstChar { it.titlecase() }
-        return when (val created = catalog.createCustomExercise(
-            name = name,
-            isBodyweight = command.mode != ExerciseLoggingMode.WEIGHTED,
-            loggingMode = command.mode
-        )) {
-            is FoundationResult.Failure -> VoiceCommandResult.Retry(created.error.message)
-            is FoundationResult.Success -> log(workoutId, VoiceExerciseChoice.Catalog(created.value), command)
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            when (val created = catalog.createCustomExercise(
+                name = name,
+                isBodyweight = command.mode != ExerciseLoggingMode.WEIGHTED,
+                loggingMode = command.mode
+            )) {
+                is FoundationResult.Failure -> VoiceCommandResult.Retry(created.error.message)
+                is FoundationResult.Success -> when (val logged = log(workoutId, VoiceExerciseChoice.Catalog(created.value), command)) {
+                    is VoiceCommandResult.Retry -> logged.copy(message = "Created $name. ${logged.message}")
+                    else -> logged
+                }
+            }
         }
     }
 
@@ -136,7 +150,7 @@ internal class WorkoutVoiceCommands(
                 if (matches.size > 1 && match == null) {
                     return VoiceCommandResult.Choose(command, matches.map {
                         VoiceExerciseChoice.Active(it.exerciseInstanceId, "${it.displayName} • Exercise ${it.position.value + 1}")
-                    }, canCreate = false)
+                    }, canCreate = false, requireConfirmation = requireConfirmation)
                 }
                 match
             }
@@ -155,13 +169,18 @@ internal class WorkoutVoiceCommands(
         if (missing.isNotEmpty()) return VoiceCommandResult.MissingMeasurements(command, choice, missing, requireConfirmation)
         if (requireConfirmation) return VoiceCommandResult.Confirm(command, choice)
         if (workout.state.value.workout?.workoutId != workoutId) return workoutChanged()
-        val targetId = block?.exerciseInstanceId ?: when (val added = workout.addExercise(workoutId, requireNotNull(reference))) {
-            is FoundationResult.Failure -> return VoiceCommandResult.Retry(added.error.message)
-            is FoundationResult.Success -> added.value
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            val targetId = block?.exerciseInstanceId ?: when (val added = workout.addExercise(workoutId, requireNotNull(reference))) {
+                is FoundationResult.Failure -> return@withContext VoiceCommandResult.Retry(added.error.message)
+                is FoundationResult.Success -> added.value
+            }
+            val logged = workout.confirmVoiceSet(workoutId, targetId, command)
+                .asVoiceResult("Logged ${choice.label} • ${command.targetLabel()}")
+            if (block == null && logged is VoiceCommandResult.Retry) {
+                logged.copy(message = "Added ${choice.label} to the workout. The set wasn’t logged. ${logged.message}")
+            } else logged
         }
-        return workout.confirmVoiceSet(workoutId, targetId, command).asVoiceResult(
-            "Logged ${choice.label} • ${command.targetLabel()}"
-        )
     }
 
     private suspend fun exerciseReference(exercise: ExerciseCatalogItem): FoundationResult<ExerciseReference> {

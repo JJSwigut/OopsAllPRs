@@ -1,6 +1,8 @@
 package com.jjswigut.oopsallprs.platform
 
+import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceCapture
 import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceInput
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -16,10 +18,15 @@ interface IosWorkoutVoiceResult {
     fun failure(message: String)
 }
 
+interface IosWorkoutVoiceCaptureResult {
+    fun success(value: String, confidence: Float, alternatives: List<String>)
+    fun failure(message: String)
+}
+
 interface IosWorkoutVoicePlatform {
     fun availabilityMessage(): String?
     fun isForeground(): Boolean
-    fun transcribe(result: IosWorkoutVoiceResult): IosWorkoutVoiceOperation
+    fun transcribe(result: IosWorkoutVoiceCaptureResult): IosWorkoutVoiceOperation
     fun interpret(transcript: String, result: IosWorkoutVoiceResult): IosWorkoutVoiceOperation
 }
 
@@ -29,20 +36,31 @@ internal class IosWorkoutVoiceInput(private val platform: IosWorkoutVoicePlatfor
 
     override fun isForeground(): Boolean = platform.isForeground()
 
-    override suspend fun transcribe(): String = awaitResult(platform::transcribe)
+    override suspend fun transcribe(): String = capture().transcript
 
-    override suspend fun interpret(transcript: String): String =
-        awaitResult { result -> platform.interpret(transcript, result) }
+    override suspend fun capture(): WorkoutVoiceCapture = awaitOperation { continuation ->
+        platform.transcribe(object : IosWorkoutVoiceCaptureResult {
+            override fun success(value: String, confidence: Float, alternatives: List<String>) =
+                continuation.resume(WorkoutVoiceCapture(value, confidence, alternatives))
 
-    private suspend fun awaitResult(start: (IosWorkoutVoiceResult) -> IosWorkoutVoiceOperation): String =
+            override fun failure(message: String) =
+                continuation.resumeWithException(IllegalStateException(message))
+        })
+    }
+
+    override suspend fun interpret(transcript: String): String = awaitOperation { continuation ->
+        platform.interpret(transcript, object : IosWorkoutVoiceResult {
+            override fun success(value: String) = continuation.resume(value)
+
+            override fun failure(message: String) =
+                continuation.resumeWithException(IllegalStateException(message))
+        })
+    }
+
+    private suspend fun <T> awaitOperation(start: (CancellableContinuation<T>) -> IosWorkoutVoiceOperation): T =
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
-                val operation = start(object : IosWorkoutVoiceResult {
-                    override fun success(value: String) = continuation.resume(value)
-
-                    override fun failure(message: String) =
-                        continuation.resumeWithException(IllegalStateException(message))
-                })
+                val operation = start(continuation)
                 continuation.invokeOnCancellation { operation.cancel() }
             }
         }

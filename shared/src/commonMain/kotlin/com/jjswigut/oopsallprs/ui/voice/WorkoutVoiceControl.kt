@@ -292,7 +292,7 @@ internal fun WorkoutVoiceControl(
                         FoundationMutedText("${outcome.command.exercise} · ${outcome.command.targetLabel()}")
                         outcome.options.forEach { choice ->
                             FitButton(choice.label, onClick = {
-                                applyChoice { commands.log(workoutId, choice, outcome.command) }
+                                applyChoice { commands.log(workoutId, choice, outcome.command, outcome.requireConfirmation) }
                             }, modifier = Modifier.fillMaxWidth(), style = FitButtonStyle.Secondary)
                         }
                         if (outcome.canCreate) {

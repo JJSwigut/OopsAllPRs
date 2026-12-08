@@ -32,15 +32,15 @@ final class WorkoutVoiceAdapter: NSObject, IosWorkoutVoicePlatform {
         #endif
     }
 
-    func transcribe(result: IosWorkoutVoiceResult) -> IosWorkoutVoiceOperation {
+    func transcribe(result: IosWorkoutVoiceCaptureResult) -> IosWorkoutVoiceOperation {
         WorkoutVoiceTask(Task { @MainActor in
             do {
                 if let message = availabilityMessage() {
                     throw WorkoutVoiceError(message)
                 }
-                let transcript = try await speech.transcribe()
+                let capture = try await speech.transcribe()
                 try Task.checkCancellation()
-                result.success(value: transcript)
+                result.success(value: capture.transcript, confidence: capture.confidence, alternatives: capture.alternatives)
             } catch let error as WorkoutVoiceError {
                 if !Task.isCancelled { result.failure(message: error.message) }
             } catch {
@@ -65,7 +65,8 @@ final class WorkoutVoiceAdapter: NSObject, IosWorkoutVoicePlatform {
                     Use logCurrentSet when the user says to log the current set without naming an exercise or targets.
                     An exercise name followed by explicit set targets means logSet even without the word “log”.
                     Use logSet for a named exercise, undo to undo the last set, and unclear for unrelated, negated,
-                    incomplete, conflicting or multiple requests. Never guess any missing
+                    conflicting or multiple requests. A named exercise with a partial set is valid, such as only reps or only weight.
+                    Never guess any missing
                     exercise, number, or unit. Preserve the spoken exercise name, including equipment and variations.
                     Convert spoken numbers to digits.
                     A load stated in pounds or kilograms always uses weighted, even when there are also repetitions.
@@ -73,6 +74,8 @@ final class WorkoutVoiceAdapter: NSObject, IosWorkoutVoicePlatform {
                     Keep weight in its spoken unit. Follow these examples:
                     “Log set” means logCurrentSet. The word “set” is not an exercise name.
                     “Barbell deadlift 5 reps 200lbs” means logSet, barbell deadlift, weighted, 200 lb, 5 reps.
+                    “Cable face pull 25 pounds” means logSet, cable face pull, weighted, 25 lb, with reps omitted.
+                    “Cable face pull 10 reps” means logSet, cable face pull, repetitions, 10 reps.
                     “Don't log that set” means unclear.
                     """
                 )
@@ -191,11 +194,17 @@ private enum WorkoutVoiceCommand {
 
 @MainActor
 private final class WorkoutSpeechCapture {
+    struct Capture: Sendable {
+        let transcript: String
+        let confidence: Float
+        let alternatives: [String]
+    }
+
     private let engine = AVAudioEngine()
     private var recognizer: SFSpeechRecognizer?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var continuation: CheckedContinuation<String, Error>?
+    private var continuation: CheckedContinuation<Capture, Error>?
     private var silenceTimer: Task<Void, Never>?
     private var limitTimer: Task<Void, Never>?
     private var backgroundObserver: NSObjectProtocol?
@@ -205,7 +214,7 @@ private final class WorkoutSpeechCapture {
     private var lastPartial = ""
     private var captureId: UUID?
 
-    func transcribe() async throws -> String {
+    func transcribe() async throws -> Capture {
         try await requestPermissions()
         try Task.checkCancellation()
         guard UIApplication.shared.applicationState == .active else { throw CancellationError() }
@@ -274,12 +283,18 @@ private final class WorkoutSpeechCapture {
         }
         hasTap = true
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] response, error in
-            let text = response?.bestTranscription.formattedString
+            let capture = response.map {
+                Capture(
+                    transcript: $0.bestTranscription.formattedString,
+                    confidence: $0.bestTranscription.segments.map(\.confidence).min() ?? -1,
+                    alternatives: $0.transcriptions.dropFirst().prefix(2).map(\.formattedString)
+                )
+            }
             let isFinal = response?.isFinal == true
             let failed = error != nil
             Task { @MainActor [weak self] in
                 guard let self, captureId == id else { return }
-                received(text: text, isFinal: isFinal, failed: failed)
+                received(capture: capture, isFinal: isFinal, failed: failed)
             }
         }
         try engine.start()
@@ -298,13 +313,13 @@ private final class WorkoutSpeechCapture {
         }
     }
 
-    private func received(text: String?, isFinal: Bool, failed: Bool) {
+    private func received(capture: Capture?, isFinal: Bool, failed: Bool) {
         guard continuation != nil else { return }
-        if isFinal, let text, !text.isEmpty {
-            finish(.success(text))
+        if isFinal, let capture, !capture.transcript.isEmpty {
+            finish(.success(capture))
         } else if failed {
             finish(.failure(WorkoutVoiceError("Couldn't hear a complete command. Try again.")))
-        } else if !finishing, let text, !text.isEmpty, text != lastPartial {
+        } else if !finishing, let text = capture?.transcript, !text.isEmpty, text != lastPartial {
             lastPartial = text
             silenceTimer?.cancel()
             silenceTimer = Task { [weak self] in
@@ -337,7 +352,7 @@ private final class WorkoutSpeechCapture {
         }
     }
 
-    private func finish(_ result: Result<String, Error>) {
+    private func finish(_ result: Result<Capture, Error>) {
         guard let continuation else { return }
         self.continuation = nil
         captureId = nil

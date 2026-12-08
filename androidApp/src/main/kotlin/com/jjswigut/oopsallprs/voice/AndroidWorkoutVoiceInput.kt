@@ -22,7 +22,11 @@ import com.jjswigut.oopsallprs.ui.voice.workoutVoiceModelPrompt
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,7 +42,7 @@ internal class AndroidWorkoutVoiceInput(private val activity: ComponentActivity)
         if (continuation?.isActive == true) continuation.resume(granted)
     }
 
-    override fun isForeground(): Boolean = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    override fun isForeground(): Boolean = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 
     override suspend fun checkAvailability(): String? = withContext(Dispatchers.Main) {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
@@ -76,13 +80,36 @@ internal class AndroidWorkoutVoiceInput(private val activity: ComponentActivity)
 
     override suspend fun capture(): WorkoutVoiceCapture = withContext(Dispatchers.Main) {
         check(requestMicrophonePermission()) { "Allow microphone access to log a set with your voice." }
+        val resumed = withTimeoutOrNull(5_000) {
+            activity.lifecycle.currentStateFlow.first {
+                it.isAtLeast(Lifecycle.State.RESUMED) || it == Lifecycle.State.DESTROYED
+            }
+        }
+        val interrupted = "Voice logging was interrupted. Try again."
+        check(resumed == Lifecycle.State.RESUMED && isForeground()) { interrupted }
         check(SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
             "On-device speech recognition is unavailable on this phone."
         }
         val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity)
         try {
-            withTimeoutOrNull(12_000) { recognize(recognizer) }
-                ?: error("No command heard. Try saying the exercise, reps, and weight again.")
+            coroutineScope {
+                val command = async {
+                    withTimeoutOrNull(12_000) { recognize(recognizer) }
+                        ?: error("No command heard. Try saying the exercise, reps, and weight again.")
+                }
+                val paused = async {
+                    activity.lifecycle.currentStateFlow.first { !it.isAtLeast(Lifecycle.State.RESUMED) }
+                }
+                try {
+                    select {
+                        command.onAwait { capture -> capture }
+                        paused.onAwait { error(interrupted) }
+                    }
+                } finally {
+                    command.cancel()
+                    paused.cancel()
+                }
+            }
         } finally {
             recognizer.destroy()
         }

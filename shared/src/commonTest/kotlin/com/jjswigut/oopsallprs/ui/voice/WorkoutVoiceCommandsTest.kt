@@ -100,6 +100,18 @@ class WorkoutVoiceCommandsTest {
         assertTrue(choice.canCreate)
         assertTrue(assertNotNull(harness.lifecycle.activeWorkout(workoutId)).exercises.isEmpty())
         assertTrue(harness.exerciseCatalog.userCreatedExercises().isEmpty())
+
+        val selected = choice.options.single()
+        val followUp = assertIs<VoiceCommandResult.MissingMeasurements>(
+            voice.log(workoutId, selected, choice.command, choice.requireConfirmation)
+        )
+        val completed = assertNotNull(
+            followUp.command.withSpokenMeasurement(followUp.measures.single(), "25 pounds", WeightUnit.POUNDS)
+        )
+        assertIs<VoiceCommandResult.Confirm>(
+            voice.log(workoutId, selected, completed, followUp.requireConfirmation)
+        )
+        assertTrue(assertNotNull(harness.lifecycle.activeWorkout(workoutId)).exercises.isEmpty())
     }
 
     @Test
