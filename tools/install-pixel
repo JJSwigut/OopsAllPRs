@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Install a local APK on the Pixel enrolled with this account."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEBUG_APK = REPO_ROOT / "androidApp/build/outputs/apk/debug/androidApp-debug.apk"
+CONFIG = Path.home() / ".config" / "pixel-install" / "serial"
+CONNECT_SERVICE = "_adb-tls-connect._tcp"
+
+
+def find_adb():
+    candidates = [os.environ.get("ADB")]
+    for variable in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(variable):
+            candidates.append(Path(os.environ[variable]) / "platform-tools" / "adb")
+    candidates += [
+        Path.home() / "Library/Android/sdk/platform-tools/adb",
+        shutil.which("adb"),
+    ]
+    for candidate in filter(None, candidates):
+        if Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return str(Path(candidate).resolve())
+    raise RuntimeError("ADB is missing. Install Android SDK Platform-Tools on the Mac mini.")
+
+
+def adb_output(adb, *args, check=True):
+    result = subprocess.run(
+        [adb, *args], capture_output=True, text=True, timeout=5, check=check
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def devices(adb):
+    return [
+        fields[0]
+        for line in adb_output(adb, "devices").splitlines()
+        if len(fields := line.split()) >= 2 and fields[1] == "device"
+    ]
+
+
+def property_value(adb, transport, name):
+    return adb_output(adb, "-s", transport, "shell", "getprop", name, check=False)
+
+
+def enroll(adb, transport):
+    if transport not in devices(adb):
+        raise RuntimeError("Select an online transport from `adb devices -l`.")
+    model = property_value(adb, transport, "ro.product.model")
+    serial = property_value(adb, transport, "ro.serialno")
+    if not model.startswith("Pixel ") or not serial:
+        raise RuntimeError("That transport did not report a Pixel model and hardware serial.")
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=CONFIG.parent, delete=False) as target:
+        target.write(serial + "\n")
+    os.replace(target.name, CONFIG)
+    print(f"Enrolled {model}. Future installs target this device only.")
+
+
+def wireless_transport(adb, serial, endpoint):
+    prefix = f"adb-{serial}-"
+    attempted = set()
+    deadline = time.monotonic() + 12
+    if endpoint:
+        attempted.add(endpoint)
+        adb_output(adb, "connect", endpoint, check=False)
+    while True:
+        # ADB lists mDNS transports by service name and explicit connections by IP:port.
+        for transport in devices(adb):
+            named_service = transport.startswith(prefix) and CONNECT_SERVICE in transport
+            if not named_service and ":" not in transport:
+                continue
+            if property_value(adb, transport, "ro.serialno") == serial:
+                return transport
+
+        for line in adb_output(adb, "mdns", "services", check=False).splitlines():
+            fields = line.split()
+            if len(fields) != 3:
+                continue
+            instance, service, address = fields
+            if service.rstrip(".") != CONNECT_SERVICE or not instance.startswith(prefix):
+                continue
+            if address not in attempted:
+                attempted.add(address)
+                adb_output(adb, "connect", address, check=False)
+                # Give the ADB server time to complete TLS authentication.
+                break
+
+        if time.monotonic() >= deadline:
+            raise RuntimeError(
+                "Enrolled Pixel is offline. On home Wi-Fi, turn Wireless debugging on "
+                "from Quick Settings and retry. If it is already on, retry with "
+                "--connect IP:PORT from the main Wireless debugging screen."
+            )
+        time.sleep(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    action = parser.add_subparsers(dest="action", required=True)
+    enrollment = action.add_parser("enroll", help="Remember one connected Pixel")
+    enrollment.add_argument("transport", help="First column from adb devices -l")
+    status = action.add_parser("status", help="Find the enrolled Pixel over Wi-Fi")
+    install = action.add_parser("install", help="Build and install the Oops All PRs debug APK")
+    install.add_argument("--skip-build", action="store_true", help="Install the existing debug APK")
+    for command in (status, install):
+        command.add_argument("--connect", metavar="IP:PORT", help="Current wireless debugging endpoint")
+    args = parser.parse_args()
+
+    try:
+        adb = find_adb()
+        if args.action == "enroll":
+            enroll(adb, args.transport)
+            return 0
+        if not CONFIG.is_file() or not (serial := CONFIG.read_text().strip()):
+            raise RuntimeError("Enroll the Pixel once with `tools/install-pixel enroll ADB_TRANSPORT`.")
+        if args.action == "install":
+            if not args.skip_build:
+                subprocess.run(["./gradlew", ":androidApp:assembleDebug"], cwd=REPO_ROOT, check=True)
+            if not DEBUG_APK.is_file():
+                raise RuntimeError(f"Debug APK not found: {DEBUG_APK}. Run install without --skip-build.")
+
+        transport = wireless_transport(adb, serial, args.connect)
+        if args.action == "status":
+            print(f"Enrolled Pixel is connected over Wi-Fi ({transport}).")
+        else:
+            subprocess.run([adb, "-s", transport, "install", "-r", str(DEBUG_APK)],
+                           timeout=300, check=True)
+        return 0
+    except subprocess.TimeoutExpired as error:
+        print(f"Timed out running {Path(error.cmd[0]).name}. Check the Mac's ADB server and retry.",
+              file=sys.stderr)
+    except subprocess.CalledProcessError as error:
+        if error.stderr:
+            print(error.stderr.strip(), file=sys.stderr)
+        print(f"{Path(error.cmd[0]).name} exited with status {error.returncode}.", file=sys.stderr)
+    except (OSError, RuntimeError) as error:
+        print(error, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

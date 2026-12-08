@@ -19,3 +19,11 @@ verification, PR, and release-flow conventions, also read
 - Do not commit directly to `main` except for urgent release metadata or deployment hotfixes. Hotfixes made on `main` must be merged or cherry-picked back into `development` immediately after release.
 - Keep `development` regularly updated with `main` after releases so active work includes deployed hotfixes and release metadata.
 - This repo uses `.githooks/pre-commit` via `core.hooksPath=.githooks` to block accidental direct commits on `main`. For an intentional release metadata commit or urgent hotfix, use `ALLOW_MAIN_COMMIT=1 git commit` and then bring the change back to `development`.
+
+## Install on the owner's Pixel
+
+When asked to install on the Pixel, run `tools/install-pixel install` from the
+requested checkout on the Mac mini. See [Pixel setup](README.md#install-on-a-pixel-over-wi-fi)
+for one-time enrollment. If discovery fails after the build, keep the APK and
+retry with `tools/install-pixel install --skip-build`. Report the install result
+separately from the build result.
