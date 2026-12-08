@@ -10,6 +10,7 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
 class RecentTrainingReviewUseCase {
@@ -34,11 +35,12 @@ class RecentTrainingReviewUseCase {
         )
     }
 
-    fun windowAt(now: Instant, timeZone: TimeZone): RecentTrainingWindow {
+    fun windowAt(now: Instant, timeZone: TimeZone, days: Int = 7): RecentTrainingWindow {
+        require(days > 0)
         val today = now.toLocalDateTime(timeZone).date
         return RecentTrainingWindow(
-            startInclusive = today.minus(6, DateTimeUnit.DAY).atStartOfDayIn(timeZone),
-            endExclusive = today.minus(-1, DateTimeUnit.DAY).atStartOfDayIn(timeZone)
+            startInclusive = today.minus(days - 1, DateTimeUnit.DAY).atStartOfDayIn(timeZone),
+            endExclusive = today.plus(1, DateTimeUnit.DAY).atStartOfDayIn(timeZone)
         )
     }
 }

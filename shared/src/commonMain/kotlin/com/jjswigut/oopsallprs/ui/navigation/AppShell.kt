@@ -31,6 +31,7 @@ import com.jjswigut.oopsallprs.AppState
 import com.jjswigut.oopsallprs.dev.DeveloperSeedState
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.platform.PlatformBackHandler
+import com.jjswigut.oopsallprs.platform.RoutineExchangeHandoff
 import com.jjswigut.oopsallprs.ds.component.FitButton
 import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
 import com.jjswigut.oopsallprs.ds.component.FitDialog
@@ -48,6 +49,11 @@ import com.jjswigut.oopsallprs.ui.profile.ProfileFlow
 import com.jjswigut.oopsallprs.ui.profile.openPrivacyPolicy
 import com.jjswigut.oopsallprs.ui.progress.ProgressFlow
 import com.jjswigut.oopsallprs.ui.routine.RoutineEditorFlow
+import com.jjswigut.oopsallprs.ui.routine.RoutineExchangeAction
+import com.jjswigut.oopsallprs.ui.routine.RoutineExchangeFlow
+import com.jjswigut.oopsallprs.ui.routine.ProgressPromptDialog
+import com.jjswigut.oopsallprs.domain.model.FullAccessGate
+import com.jjswigut.oopsallprs.ui.profile.FullAccessUnlockDialog
 import com.jjswigut.oopsallprs.ui.workout.ActiveWorkoutFlow
 import com.jjswigut.oopsallprs.ui.workout.WorkoutHomeFlow
 import kotlinx.coroutines.launch
@@ -56,7 +62,9 @@ import kotlinx.coroutines.launch
 fun AppShell(
     appState: AppState,
     activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    routineExchangeHandoff: RoutineExchangeHandoff? = null,
+    localRoutineRelayToken: String? = null
 ) {
     val scope = rememberCoroutineScope()
     val shellState by appState.navigation.state.collectAsState()
@@ -177,7 +185,9 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        routineExchangeHandoff = routineExchangeHandoff,
+                        localRoutineRelayToken = localRoutineRelayToken
                     )
                 }
                 shellState.activeWorkoutResume?.let { resume ->
@@ -232,7 +242,9 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        routineExchangeHandoff = routineExchangeHandoff,
+                        localRoutineRelayToken = localRoutineRelayToken
                     )
                 }
             }
@@ -544,13 +556,71 @@ private fun DestinationContent(
     historyState: com.jjswigut.oopsallprs.ui.history.HistoryState,
     routineState: com.jjswigut.oopsallprs.ui.routine.RoutineState,
     profileState: com.jjswigut.oopsallprs.ui.profile.ProfileState,
-    developerSeedState: DeveloperSeedState?
+    developerSeedState: DeveloperSeedState?,
+    routineExchangeHandoff: RoutineExchangeHandoff?,
+    localRoutineRelayToken: String?
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    var exchangeAction by remember { mutableStateOf<RoutineExchangeAction?>(null) }
+    var checkingImportAccess by remember { mutableStateOf(false) }
+    var showProgressPrompt by remember { mutableStateOf(false) }
+    val trainingContext = appState.routineTrainingContext
+    if (destination == TopLevelDestination.PROGRESS && showProgressPrompt && trainingContext != null) {
+        ProgressPromptDialog(trainingContext, profileState.weightUnit, routineExchangeHandoff) { showProgressPrompt = false }
+    }
+    if (destination == TopLevelDestination.TRAIN && workoutHomeState.activeSession == null) {
+        val catalog = appState.routines.exchangeCatalog
+        val action = exchangeAction
+        if (catalog != null && action != null && trainingContext != null) {
+            RoutineExchangeFlow(
+                action, catalog, profileState.weightUnit, trainingContext, routineState.routines, routineExchangeHandoff,
+                localRoutineRelayToken = localRoutineRelayToken,
+                onReviewInEditor = {
+                    appState.routines.beginImportedRoutine(it)
+                    exchangeAction = null
+                },
+                onDismiss = { exchangeAction = null }
+            )
+        }
+        if (profileState.isUnlockDialogVisible && !profileState.fullAccessStatus.hasFullAccess) {
+            FullAccessUnlockDialog(
+                profileState.fullAccessStatus,
+                onPurchaseLifetimeUnlock = {
+                    scope.launch {
+                        appState.profile.purchaseLifetimeUnlock()
+                        appState.workoutHome.refreshFullAccess()
+                    }
+                },
+                onRestorePurchases = {
+                    scope.launch {
+                        appState.profile.restorePurchases()
+                        appState.workoutHome.refreshFullAccess()
+                    }
+                },
+                onRetryStoreOffer = { scope.launch { appState.profile.refreshStoreOffer() } },
+                onDismissUnlock = { appState.profile.dismissUnlockDialog() }
+            )
+        }
+    }
     when (destination) {
         TopLevelDestination.TRAIN -> WorkoutHomeFlow(
             state = workoutHomeState,
+            onPlanWithAi = if (trainingContext != null) ({ exchangeAction = RoutineExchangeAction.PLAN }) else null,
+            onPasteTemplate = {
+                if (!checkingImportAccess) {
+                    checkingImportAccess = true
+                    scope.launch {
+                        try {
+                            if (appState.profile.requireFullAccess(FullAccessGate.IMPORT) == null) {
+                                exchangeAction = RoutineExchangeAction.PASTE
+                            }
+                        } finally {
+                            checkingImportAccess = false
+                        }
+                    }
+                }
+            },
             fullAccessStatus = profileState.fullAccessStatus,
             onStartEmpty = {
                 scope.launch {
@@ -696,6 +766,7 @@ private fun DestinationContent(
                 scope.launch { appState.navigation.selectDestination(TopLevelDestination.TRAIN) }
             },
             onOpenRecentTrainingRecords = { appState.progress.openRecentTrainingRecords() },
+            onAskAi = if (trainingContext != null) ({ showProgressPrompt = true }) else null,
             onCloseRecentTrainingRecords = { appState.progress.clearRecentTrainingRecords() }
         )
         TopLevelDestination.PROFILE -> ProfileFlow(

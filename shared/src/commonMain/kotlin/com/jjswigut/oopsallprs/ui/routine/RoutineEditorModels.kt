@@ -19,8 +19,10 @@ data class RoutineEditorDraft(
     val exerciseQuery: String = "",
     val exerciseResults: List<ExercisePickerResultRow> = emptyList(),
     val isSaving: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    internal val importSaveId: FoundationId? = null
 ) {
+    val isImported: Boolean get() = importSaveId != null
     val canSave: Boolean = name.isNotBlank() && exercises.isNotEmpty() && !isSaving
 }
 

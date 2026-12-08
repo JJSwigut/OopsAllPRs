@@ -21,6 +21,7 @@ import com.jjswigut.oopsallprs.ui.history.toTemplateListItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 
@@ -35,10 +36,15 @@ data class RoutineState(
 
 class RoutineStateHolder(
     private val useCases: RoutineUseCases,
-    private val catalog: ExerciseCatalogUseCases? = null
+    private val catalog: ExerciseCatalogUseCases? = null,
+    internal val exchangeCatalog: RoutineExchangeCatalog? = null,
+    private val requireImportAccess: (suspend () -> FoundationError?)? = null
 ) {
     private val _state = MutableStateFlow(RoutineState())
     val state: StateFlow<RoutineState> = _state
+
+    private val editorSaveMutex = Mutex()
+    private var previousEditor: RoutineEditorDraft? = null
 
     suspend fun refresh() {
         val routines = useCases.listRoutines().sortedByDescending { it.updatedAt }
@@ -92,8 +98,23 @@ class RoutineStateHolder(
         return foundationSuccess(Unit)
     }
 
+    internal fun beginImportedRoutine(imported: TemplateImport) {
+        if (_state.value.editorDraft?.isSaving == true) return
+        previousEditor = _state.value.editorDraft
+        _state.value = _state.value.copy(
+            editorDraft = imported.draft.copy(importSaveId = newFoundationId("routine")),
+            errorMessage = null
+        )
+    }
+
     fun cancelEditor() {
-        _state.value = _state.value.copy(editorDraft = null, errorMessage = null)
+        val draft = _state.value.editorDraft
+        if (draft?.isSaving == true) return
+        _state.value = _state.value.copy(
+            editorDraft = previousEditor.takeIf { draft?.isImported == true },
+            errorMessage = null
+        )
+        previousEditor = null
     }
 
     fun updateEditorName(name: String) {
@@ -102,7 +123,16 @@ class RoutineStateHolder(
 
     suspend fun searchEditorExercises(query: String) {
         val draft = _state.value.editorDraft ?: return
-        val results = catalog?.search(query).orEmpty().map { it.toPickerRow() }
+        val results = if (draft.isImported && exchangeCatalog != null) {
+            exchangeCatalog.available().filter {
+                it.mode != null && it.definition.displayName.contains(query.trim(), ignoreCase = true)
+            }.take(25).map {
+                it.definition.toPickerRow().copy(loggingMode = requireNotNull(it.mode))
+            }
+        } else {
+            catalog?.search(query).orEmpty().map { it.toPickerRow() }
+        }
+        if (_state.value.editorDraft !== draft || draft.isSaving) return
         _state.value = _state.value.copy(
             editorDraft = draft.copy(
                 exerciseQuery = query,
@@ -292,6 +322,17 @@ class RoutineStateHolder(
     }
 
     suspend fun saveEditor(now: Instant = Clock.System.now()): FoundationResult<ReusableRoutine> {
+        if (!editorSaveMutex.tryLock()) {
+            return foundationFailure(FoundationError.Conflict("Template save is already in progress"))
+        }
+        try {
+            return saveCurrentEditor(now)
+        } finally {
+            editorSaveMutex.unlock()
+        }
+    }
+
+    private suspend fun saveCurrentEditor(now: Instant): FoundationResult<ReusableRoutine> {
         val draft = _state.value.editorDraft
             ?: return foundationFailure(FoundationError.Validation("No routine draft open"))
         validateEditor(draft)?.let { error ->
@@ -299,29 +340,60 @@ class RoutineStateHolder(
             return foundationFailure(error)
         }
         _state.value = _state.value.copy(editorDraft = draft.copy(isSaving = true, errorMessage = null))
-        return when (
-            val result = useCases.saveRoutine(
-                routineId = draft.routineId,
-                name = draft.name,
-                exercises = draft.toRoutineExercises(),
-                sourceCompletedWorkoutId = draft.sourceCompletedWorkoutId,
-                now = now
-            )
-        ) {
+        val result = try {
+            persistEditor(draft, now)
+        } catch (cancellation: CancellationException) {
+            _state.value = _state.value.copy(editorDraft = draft.copy(
+                errorMessage = if (draft.isImported) "Save interrupted. Try again."
+                    else "Save interrupted. Check Templates before trying again."
+            ))
+            throw cancellation
+        } catch (_: Exception) {
+            val message = if (draft.isImported) "Couldn't confirm the save. Try again."
+                else "Couldn't confirm the save. Check Templates before trying again."
+            foundationFailure(FoundationError.Persistence(message))
+        }
+        return when (result) {
             is FoundationResult.Failure -> {
-                _state.value = _state.value.copy(editorDraft = draft.copy(isSaving = false, errorMessage = result.error.message))
+                _state.value = _state.value.copy(editorDraft = draft.copy(errorMessage = result.error.message))
                 result
             }
             is FoundationResult.Success -> {
-                refresh()
+                val savedRoutines = (_state.value.routines.filterNot { it.id == result.value.id } + result.value)
+                    .sortedByDescending { it.updatedAt }
                 _state.value = _state.value.copy(
-                    editorDraft = null,
+                    routines = savedRoutines,
+                    templateRows = savedRoutines.map { it.toTemplateListItem() },
+                    editorDraft = previousEditor.takeIf { draft.isImported },
                     lastSavedTemplateId = result.value.id,
                     errorMessage = null
                 )
+                previousEditor = null
                 result
             }
         }
+    }
+
+    private suspend fun persistEditor(
+        draft: RoutineEditorDraft,
+        now: Instant
+    ): FoundationResult<ReusableRoutine> {
+        if (draft.isImported) {
+            val accessCheck = requireImportAccess
+                ?: return foundationFailure(FoundationError.Validation("Template import is unavailable."))
+            val exchange = exchangeCatalog
+                ?: return foundationFailure(FoundationError.Validation("Template import is unavailable."))
+            accessCheck()?.let { return foundationFailure(it) }
+            exchange.validateEditedImport(draft)?.let { return foundationFailure(it) }
+        }
+        return useCases.saveRoutine(
+            routineId = draft.routineId,
+            name = draft.name,
+            exercises = draft.toRoutineExercises(),
+            sourceCompletedWorkoutId = draft.sourceCompletedWorkoutId,
+            now = now,
+            creationId = draft.importSaveId
+        )
     }
 
     suspend fun saveTemplate(now: Instant = Clock.System.now()): FoundationResult<ReusableRoutine> {

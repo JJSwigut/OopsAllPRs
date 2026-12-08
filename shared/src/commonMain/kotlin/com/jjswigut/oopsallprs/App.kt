@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.jjswigut.oopsallprs.platform.FileExportHandoff
+import com.jjswigut.oopsallprs.platform.RoutineExchangeHandoff
 import com.jjswigut.oopsallprs.platform.BackupDocumentHandoff
 import com.jjswigut.oopsallprs.platform.FullAccessBillingAdapter
 import com.jjswigut.oopsallprs.platform.PlatformDatabaseDriverFactory
@@ -21,7 +22,9 @@ fun App(
     fullAccessBilling: FullAccessBillingAdapter? = null,
     restAlertScheduler: RestAlertScheduler? = null,
     activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
-    developerToolsEnabled: Boolean = false
+    developerToolsEnabled: Boolean = false,
+    routineExchangeHandoff: RoutineExchangeHandoff? = null,
+    localRoutineRelayToken: String? = null
 ) {
     val appState = remember(databaseDriverFactory, fileExportHandoff, backupDocumentHandoff, fullAccessBilling, restAlertScheduler, developerToolsEnabled) {
         AppState.create(databaseDriverFactory, fileExportHandoff, backupDocumentHandoff, fullAccessBilling, restAlertScheduler, developerToolsEnabled)
@@ -33,6 +36,11 @@ fun App(
         reduceMotion = shellState.reduceMotion,
         hapticsEnabled = shellState.hapticsEnabled
     ) {
-        AppShell(appState, activeWorkoutOpenRequest = activeWorkoutOpenRequest)
+        AppShell(
+            appState,
+            activeWorkoutOpenRequest = activeWorkoutOpenRequest,
+            routineExchangeHandoff = routineExchangeHandoff,
+            localRoutineRelayToken = localRoutineRelayToken.takeIf { developerToolsEnabled }
+        )
     }
 }

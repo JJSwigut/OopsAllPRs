@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.jjswigut.oopsallprs.android.BuildConfig
 import com.jjswigut.oopsallprs.platform.FileExportHandoff
+import com.jjswigut.oopsallprs.platform.RoutineExchangeHandoff
 import com.jjswigut.oopsallprs.platform.BackupDocumentHandoff
 import com.jjswigut.oopsallprs.platform.FullAccessBillingHandoff
 import com.jjswigut.oopsallprs.platform.PlatformDatabaseDriverFactory
@@ -22,9 +23,14 @@ class MainActivity : ComponentActivity() {
         handleActiveWorkoutIntent(intent)
         val databaseDriverFactory = PlatformDatabaseDriverFactory(this)
         val fileExportHandoff = FileExportHandoff(this)
+        val routineExchangeHandoff = RoutineExchangeHandoff(this)
         val backupDocumentHandoff = BackupDocumentHandoff(this)
         fullAccessBillingHandoff = FullAccessBillingHandoff(this)
         val restNotificationScheduler = RestNotificationScheduler(this)
+        val localRoutineRelayToken = if (BuildConfig.DEBUG) {
+            intent.getStringExtra("local_routine_relay_token")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{32,128}")) }
+                ?: "1".takeIf { intent.getBooleanExtra("local_routine_relay", false) }
+        } else null
 
         setContent {
             App(
@@ -34,7 +40,9 @@ class MainActivity : ComponentActivity() {
                 fullAccessBilling = fullAccessBillingHandoff,
                 restAlertScheduler = restNotificationScheduler,
                 activeWorkoutOpenRequest = activeWorkoutOpenRequest,
-                developerToolsEnabled = BuildConfig.DEBUG
+                developerToolsEnabled = BuildConfig.DEBUG,
+                routineExchangeHandoff = routineExchangeHandoff,
+                localRoutineRelayToken = localRoutineRelayToken
             )
         }
     }

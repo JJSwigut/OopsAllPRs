@@ -123,27 +123,7 @@ fun ProfileFlow(
     }
 
     if (state.isUnlockDialogVisible && !state.fullAccessStatus.hasFullAccess) {
-        FitDialog(
-            onDismissRequest = onDismissUnlock,
-            modifier = Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
-                SectionLabel("Lifetime Unlock")
-                FoundationMutedText(FULL_ACCESS_BENEFITS_SUMMARY)
-                FullAccessPurchaseOptions(
-                    state.fullAccessStatus,
-                    onPurchaseLifetimeUnlock,
-                    onRestorePurchases,
-                    onRetryStoreOffer
-                )
-                FitButton(
-                    text = "Not now",
-                    onClick = onDismissUnlock,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Secondary
-                )
-            }
-        }
+        FullAccessUnlockDialog(state.fullAccessStatus, onPurchaseLifetimeUnlock, onRestorePurchases, onRetryStoreOffer, onDismissUnlock)
     }
 
     if (state.isWeightStepPickerVisible) {
@@ -863,3 +843,34 @@ private fun DeveloperSeedOutcome.displayLabel(): String =
         DeveloperSeedOutcome.SKIPPED -> "Skipped"
         DeveloperSeedOutcome.FAILED -> "Failed"
     }
+
+@Composable
+internal fun FullAccessUnlockDialog(
+    access: ProfileFullAccessStatus,
+    onPurchaseLifetimeUnlock: () -> Unit,
+    onRestorePurchases: () -> Unit,
+    onRetryStoreOffer: () -> Unit,
+    onDismissUnlock: () -> Unit
+) {
+    FitDialog(
+        onDismissRequest = onDismissUnlock,
+        modifier = Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+            SectionLabel("Lifetime Unlock")
+            FoundationMutedText(FULL_ACCESS_BENEFITS_SUMMARY)
+            FullAccessPurchaseOptions(
+                access,
+                onPurchaseLifetimeUnlock,
+                onRestorePurchases,
+                onRetryStoreOffer
+            )
+            FitButton(
+                text = "Not now",
+                onClick = onDismissUnlock,
+                modifier = Modifier.fillMaxWidth(),
+                style = FitButtonStyle.Secondary
+            )
+        }
+    }
+}

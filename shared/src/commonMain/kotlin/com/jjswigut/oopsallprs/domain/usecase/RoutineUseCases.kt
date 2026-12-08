@@ -133,7 +133,8 @@ class RoutineUseCases(
         name: String,
         exercises: List<RoutineExercise>,
         sourceCompletedWorkoutId: FoundationId? = null,
-        now: Instant = Clock.System.now()
+        now: Instant = Clock.System.now(),
+        creationId: FoundationId? = null
     ): FoundationResult<ReusableRoutine> {
         val trimmedName = name.trim()
         if (trimmedName.isBlank()) {
@@ -142,11 +143,11 @@ class RoutineUseCases(
         if (exercises.isEmpty()) {
             return foundationFailure(FoundationError.Validation("Add at least one exercise"))
         }
-        val existing = routineId?.let { routines.routine(it) }
+        val existing = (routineId ?: creationId)?.let { routines.routine(it) }
         if (routineId != null && existing == null) {
             return foundationFailure(FoundationError.NotFound("Routine not found: $routineId"))
         }
-        val resolvedRoutineId = routineId ?: newFoundationId("routine")
+        val resolvedRoutineId = routineId ?: creationId ?: newFoundationId("routine")
         val normalizedExercises = exercises.mapIndexed { index, exercise ->
             val routineExerciseId = exercise.id
             val normalized = exercise.copy(

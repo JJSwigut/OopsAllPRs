@@ -20,10 +20,22 @@ struct SharedAppView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         let developerToolsEnabled: Bool
+        let localRoutineRelayToken: String?
         #if DEBUG
         developerToolsEnabled = true
         #else
         developerToolsEnabled = false
+        #endif
+        #if DEBUG && targetEnvironment(simulator)
+        let process = ProcessInfo.processInfo
+        if let token = process.environment["OOPS_LOCAL_ROUTINE_RELAY_TOKEN"],
+           token.range(of: "^[A-Za-z0-9_-]{32,128}$", options: .regularExpression) != nil {
+            localRoutineRelayToken = token
+        } else {
+            localRoutineRelayToken = process.arguments.contains("--local-routine-relay") ? "1" : nil
+        }
+        #else
+        localRoutineRelayToken = nil
         #endif
         let container = UIViewController()
         let billingAdapter: FullAccessBillingAdapter?
@@ -38,7 +50,8 @@ struct SharedAppView: UIViewControllerRepresentable {
             developerToolsEnabled: developerToolsEnabled,
             fullAccessBilling: billingAdapter,
             restAlertScheduler: restAlertScheduler,
-            activeWorkoutOpenRequest: activeWorkoutOpenRequest
+            activeWorkoutOpenRequest: activeWorkoutOpenRequest,
+            localRoutineRelayToken: localRoutineRelayToken
         )
         container.addChild(sharedController)
         container.view.addSubview(sharedController.view)

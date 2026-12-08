@@ -49,7 +49,9 @@ fun WorkoutHomeFlow(
     onRequestDeleteTemplate: (FoundationId) -> Unit = {},
     onCancelDeleteTemplate: () -> Unit = {},
     onConfirmDeleteTemplate: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlanWithAi: (() -> Unit)? = null,
+    onPasteTemplate: (() -> Unit)? = null
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         val hasActiveSession = state.activeSession != null
@@ -80,6 +82,9 @@ fun WorkoutHomeFlow(
                         ) {
                             FoundationText("Templates", modifier = Modifier.weight(1f), style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
                             FoundationTextAction("New", onClick = onCreateRoutine)
+                        }
+                        if (!hasActiveSession && onPlanWithAi != null && onPasteTemplate != null) {
+                            TemplateExchangeActions(onPlanWithAi, onPasteTemplate)
                         }
                         LazyColumn(
                             modifier = Modifier
@@ -165,6 +170,9 @@ fun WorkoutHomeFlow(
                     )
                 }
             }
+            if (state.templates.isEmpty() && !hasActiveSession && onPlanWithAi != null && onPasteTemplate != null) {
+                TemplateExchangeActions(onPlanWithAi, onPasteTemplate)
+            }
             state.errorMessage?.let { message ->
                 FoundationText(
                     text = message,
@@ -181,6 +189,18 @@ fun WorkoutHomeFlow(
                 onDismiss = onDismissFullAccessPaywall
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TemplateExchangeActions(onPlan: () -> Unit, onPaste: () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+    ) {
+        FoundationTextAction("Plan with my AI", onClick = onPlan)
+        FoundationTextAction("Paste a template", onClick = onPaste)
     }
 }
 

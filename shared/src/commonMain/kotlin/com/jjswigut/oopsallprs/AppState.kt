@@ -34,6 +34,9 @@ import com.jjswigut.oopsallprs.ui.navigation.TopLevelDestination
 import com.jjswigut.oopsallprs.ui.profile.ProfileStateHolder
 import com.jjswigut.oopsallprs.ui.progress.ProgressStateHolder
 import com.jjswigut.oopsallprs.ui.routine.RoutineStateHolder
+import com.jjswigut.oopsallprs.ui.routine.RoutineExchangeCatalog
+import com.jjswigut.oopsallprs.ui.routine.RoutineTrainingContext
+import com.jjswigut.oopsallprs.domain.model.FullAccessGate
 import com.jjswigut.oopsallprs.ui.workout.ActiveWorkoutStateHolder
 import com.jjswigut.oopsallprs.ui.workout.WorkoutHomeStateHolder
 import com.jjswigut.oopsallprs.platform.FileExportHandoff
@@ -65,7 +68,8 @@ class AppState(
     val profile: ProfileStateHolder,
     private val fullAccess: FullAccessUseCases,
     val exerciseLoggingConfiguration: ExerciseLoggingConfigurationUseCases? = null,
-    val developerSeeds: DeveloperSeedStateHolder? = null
+    val developerSeeds: DeveloperSeedStateHolder? = null,
+    internal val routineTrainingContext: RoutineTrainingContext? = null
 ) {
     private val _activeSession = MutableStateFlow<ActiveSessionState?>(null)
     val activeSession: StateFlow<ActiveSessionState?> = _activeSession
@@ -232,6 +236,18 @@ class AppState(
             } else {
                 null
             }
+            val profile = ProfileStateHolder(
+                preferences = store,
+                exports = store,
+                exportHandoff = fileExportHandoff?.let { handoff ->
+                    { file -> handoff.share(file.fileName, file.content) }
+                },
+                backupSync = backupSync,
+                fullAccess = fullAccess,
+                onRestTimerSurfacePreferenceChanged = {
+                    lifecycle.refreshRestAlertForPreference()
+                }
+            )
             return AppState(
                 workoutLifecycle = lifecycle,
                 setLogging = setLogging,
@@ -241,7 +257,13 @@ class AppState(
                 exercisePicker = ExercisePickerStateHolder(exerciseCatalog, activeWorkout),
                 exerciseManagement = ExerciseManagementStateHolder(exerciseCatalog),
                 exerciseCatalog = exerciseCatalog,
-                routines = RoutineStateHolder(routineUseCases, exerciseCatalog),
+                routines = RoutineStateHolder(
+                    routineUseCases,
+                    exerciseCatalog,
+                    RoutineExchangeCatalog(exerciseRepo, store, store),
+                    requireImportAccess = { profile.requireFullAccess(FullAccessGate.IMPORT) }
+                ),
+                routineTrainingContext = RoutineTrainingContext(workouts, store, personalRecordDerivation),
                 progress = ProgressStateHolder(progress, workouts, store, personalRecordDerivation, loggingConfigurations = store),
                 history = HistoryStateHolder(
                     workouts,
@@ -250,18 +272,7 @@ class AppState(
                     completedWorkoutCorrections,
                     store
                 ),
-                profile = ProfileStateHolder(
-                    preferences = store,
-                    exports = store,
-                    exportHandoff = fileExportHandoff?.let { handoff ->
-                        { file -> handoff.share(file.fileName, file.content) }
-                    },
-                    backupSync = backupSync,
-                    fullAccess = fullAccess,
-                    onRestTimerSurfacePreferenceChanged = {
-                        lifecycle.refreshRestAlertForPreference()
-                    }
-                ),
+                profile = profile,
                 fullAccess = fullAccess,
                 exerciseLoggingConfiguration = exerciseLogging.management,
                 developerSeeds = developerSeeds
