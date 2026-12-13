@@ -9,7 +9,7 @@ class FullAccessPurchaseOptionsTest {
     @Test
     fun lifetimeUnlockStatesTheImplementedPaidValue() {
         assertEquals(
-            "Unlimited workout logging, backup, restore, and sync.",
+            "Unlimited workout logging and linked backup sync.",
             FULL_ACCESS_BENEFITS_SUMMARY
         )
     }

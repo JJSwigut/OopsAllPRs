@@ -13,7 +13,7 @@ import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationText
 
 internal const val FULL_ACCESS_BENEFITS_SUMMARY =
-    "Unlimited workout logging, backup, restore, and sync."
+    "Unlimited workout logging and linked backup sync."
 
 @Composable
 internal fun FullAccessPurchaseOptions(

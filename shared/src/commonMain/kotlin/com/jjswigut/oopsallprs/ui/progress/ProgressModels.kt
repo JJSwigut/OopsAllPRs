@@ -53,7 +53,8 @@ data class ProgressPrRow(
     val sourceWorkoutId: FoundationId,
     val sourceSetId: FoundationId,
     val achievedAt: Instant,
-    val achievedDateLabel: String
+    val achievedDateLabel: String,
+    val isBaseline: Boolean = false
 )
 
 data class ProgressExerciseGroup(
@@ -101,6 +102,22 @@ internal fun ProgressionSummary.displayStateLabel(): String =
         state.label
     }
 
+internal val ProgressionSummary.isBuildingEvidence: Boolean
+    get() = state == ProgressTrendState.BUILDING_TREND
+
+internal data class ExerciseImprovementRow(
+    val exerciseName: String,
+    val changePercent: Double,
+    val comparisonWindow: com.jjswigut.oopsallprs.domain.model.ProgressComparisonWindow
+)
+
+internal fun List<ProgressionSummary>.flatExerciseImprovements(): List<ExerciseImprovementRow> =
+    filter { it.state == ProgressTrendState.HOLDING_STEADY || it.state == ProgressTrendState.STEADY }
+        .flatMap { it.exerciseComparisons }
+        .filter { it.changePercent > 0.0 }
+        .distinctBy { it.exerciseCatalogId to it.comparisonWindow }
+        .map { ExerciseImprovementRow(it.exerciseName, it.changePercent, it.comparisonWindow) }
+
 internal fun ProgressEvidenceSource.displayValueLabel(weightUnit: WeightUnit): String =
     when (val measure = measurement) {
         is ProgressSourceMeasurement.EstimatedStrength ->
@@ -115,22 +132,32 @@ internal fun ProgressEvidenceSource.displayValueLabel(weightUnit: WeightUnit): S
 internal fun buildRecentPrRows(
     records: List<PersonalRecord>,
     workouts: List<CompletedWorkout>,
-    weightUnit: WeightUnit
+    weightUnit: WeightUnit,
+    recordHistory: List<PersonalRecord> = records
 ): List<ProgressPrRow> {
     val names = buildExerciseNameLookup(workouts)
+    val baselineRecordIds = baselineProgressRecordIds(recordHistory)
     return records
         .sortedWith(
             compareByDescending<PersonalRecord> { it.achievedAt }
+                .thenBy { it.metricOrder() }
                 .thenBy { it.exerciseCatalogId.value }
                 .thenBy { it.recordKind.name }
         )
         .map { record ->
             record.toProgressPrRow(
                 exerciseName = names[record.exerciseCatalogId] ?: fallbackExerciseName(record.exerciseCatalogId),
-                weightUnit = weightUnit
+                weightUnit = weightUnit,
+                isBaseline = record.id in baselineRecordIds
             )
         }
 }
+
+internal fun baselineProgressRecordIds(records: List<PersonalRecord>): Set<FoundationId> = records
+        .groupBy { it.seriesKey() }
+        .values
+        .mapNotNull { series -> series.minWithOrNull(compareBy<PersonalRecord> { it.achievedAt }.thenBy { it.id.value })?.id }
+        .toSet()
 
 internal fun buildExerciseGroups(
     records: List<PersonalRecord>,
@@ -240,7 +267,8 @@ internal fun buildProgressEvidence(
 
 internal fun PersonalRecord.toProgressPrRow(
     exerciseName: String,
-    weightUnit: WeightUnit
+    weightUnit: WeightUnit,
+    isBaseline: Boolean = false
 ): ProgressPrRow =
     ProgressPrRow(
         recordId = id,
@@ -254,8 +282,31 @@ internal fun PersonalRecord.toProgressPrRow(
         sourceWorkoutId = sourceWorkoutId,
         sourceSetId = sourceSetId,
         achievedAt = achievedAt,
-        achievedDateLabel = achievedAt.shortDateLabel()
+        achievedDateLabel = achievedAt.shortDateLabel(),
+        isBaseline = isBaseline
     )
+
+private data class ProgressRecordSeries(
+    val exerciseId: FoundationId,
+    val metricCode: WireCode,
+    val reps: Int?
+)
+
+private fun PersonalRecord.seriesKey() = ProgressRecordSeries(
+    exerciseId = exerciseCatalogId,
+    metricCode = metricCode,
+    reps = reps.takeIf { evidenceMetric() == ProgressEvidenceMetric.WEIGHT_FOR_REPS }
+)
+
+private fun PersonalRecord.metricOrder(): Int = when (evidenceMetric()) {
+    ProgressEvidenceMetric.WEIGHT_FOR_REPS -> 0
+    ProgressEvidenceMetric.REPS -> 1
+    ProgressEvidenceMetric.ESTIMATED_ONE_REP_MAX -> 2
+    ProgressEvidenceMetric.VOLUME -> 3
+    ProgressEvidenceMetric.LONGEST_DURATION -> 4
+    ProgressEvidenceMetric.LONGEST_DISTANCE -> 5
+    null -> Int.MAX_VALUE
+}
 
 private fun ProgressPoint.toTrendRow(
     evidenceMetric: ProgressEvidenceMetric,
@@ -278,7 +329,8 @@ private fun ProgressPoint.toTrendRow(
 private fun PersonalRecord.valueLabel(weightUnit: WeightUnit): String =
     when (evidenceMetric()) {
         ProgressEvidenceMetric.WEIGHT_FOR_REPS -> {
-            val weightLabel = weight?.format(weightUnit) ?: WeightKg(value).format(weightUnit)
+            val weightLabel = weight?.format(weightUnit, decimalPlaces = 2)
+                ?: WeightKg(value).format(weightUnit, decimalPlaces = 2)
             val repsLabel = reps?.let { " x $it" }.orEmpty()
             "$weightLabel$repsLabel"
         }

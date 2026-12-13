@@ -33,7 +33,7 @@ import kotlin.test.assertNull
 
 class ActivePrFeedbackUseCaseTest {
     @Test
-    fun lowerLoadAtNewRepCountGetsPreciseRepSeriesCelebration() = runTest {
+    fun lowerLoadAtNewRepCountIsNotAnImprovement() = runTest {
         val harness = FoundationHarness()
         val useCase = ActivePrFeedbackUseCase(harness.store)
         val firstWorkout = harness.lifecycle.startEmpty(instant(1_000)).successValue()
@@ -51,13 +51,13 @@ class ActivePrFeedbackUseCaseTest {
         val active = requireNotNull(harness.lifecycle.activeWorkout(laterWorkout.id))
 
         assertEquals(
-            "New 8-rep PR: 20 kg x 8",
+            "First 8-rep set: 20 kg x 8",
             useCase.feedbackFor(active, active.exercises.single(), laterSet)?.label
         )
     }
 
     @Test
-    fun weightedFeedbackCelebratesEachExactRepSeries() = runTest {
+    fun weightedFeedbackDistinguishesFirstAttemptAtEachRepCount() = runTest {
         val harness = FoundationHarness()
         val useCase = ActivePrFeedbackUseCase(harness.store)
         val previousWorkout = harness.lifecycle.startEmpty(instant(1_000)).successValue()
@@ -91,7 +91,7 @@ class ActivePrFeedbackUseCaseTest {
         val afterDominated = harness.lifecycle.activeWorkout(workout.id)!!
 
         assertEquals(
-            "New 14-rep PR: 25 kg x 14",
+            "First 14-rep set: 25 kg x 14",
             useCase.feedbackFor(afterDominated, afterDominated.exercises.single(), dominated)?.label
         )
 
@@ -107,7 +107,7 @@ class ActivePrFeedbackUseCaseTest {
         val afterHeavier = harness.lifecycle.activeWorkout(workout.id)!!
 
         assertEquals(
-            "New 10-rep PR: 30 kg x 10",
+            "First 10-rep set: 30 kg x 10",
             useCase.feedbackFor(afterHeavier, afterHeavier.exercises.single(), heavier)?.label
         )
     }
@@ -132,7 +132,7 @@ class ActivePrFeedbackUseCaseTest {
         val feedback = useCase.feedbackFor(afterFirst, afterFirst.exercises.single(), first)
 
         assertNotNull(feedback)
-        assertEquals("New 5-rep PR: 100 kg x 5", feedback.label)
+        assertEquals("Baseline set: 100 kg x 5", feedback.label)
 
         val second = harness.setLogging.confirmSet(
             workout.id,
@@ -146,6 +146,14 @@ class ActivePrFeedbackUseCaseTest {
         val afterSecond = harness.lifecycle.activeWorkout(workout.id)!!
 
         assertNull(useCase.feedbackFor(afterSecond, afterSecond.exercises.single(), second))
+
+        val third = harness.setLogging.confirmSet(
+            workout.id, exercise.id, SetKind.WEIGHTED, 5, WeightKg(105.0), 2, instant(1_400)
+        ).successValue()
+        val afterThird = requireNotNull(harness.lifecycle.activeWorkout(workout.id))
+        val improved = assertNotNull(useCase.feedbackFor(afterThird, afterThird.exercises.single(), third))
+        assertEquals(100.0, improved.previousValue)
+        assertEquals("New 5-rep PR: 105 kg x 5", improved.label)
     }
 
     @Test
@@ -165,7 +173,7 @@ class ActivePrFeedbackUseCaseTest {
         ).successValue()
         val active = harness.lifecycle.activeWorkout(workout.id)!!
 
-        assertEquals("New PR: 10 reps", useCase.feedbackFor(active, active.exercises.single(), set)?.label)
+        assertEquals("Baseline: 10 reps", useCase.feedbackFor(active, active.exercises.single(), set)?.label)
     }
 
     @Test
@@ -186,7 +194,7 @@ class ActivePrFeedbackUseCaseTest {
         ).successValue()
         val active = harness.lifecycle.activeWorkout(workout.id)!!
 
-        assertEquals("New PR: 1:15", useCase.feedbackFor(active, active.exercises.single(), set)?.label)
+        assertEquals("Baseline: 1:15", useCase.feedbackFor(active, active.exercises.single(), set)?.label)
     }
 
     @Test

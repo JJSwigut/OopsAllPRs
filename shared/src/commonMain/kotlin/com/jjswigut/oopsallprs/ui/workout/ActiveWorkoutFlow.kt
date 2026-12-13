@@ -44,6 +44,7 @@ import com.jjswigut.oopsallprs.ds.theme.FitTheme
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationTextAction
+import com.jjswigut.oopsallprs.ui.progress.toProgressPrRow
 import kotlinx.coroutines.delay
 
 @Composable
@@ -111,6 +112,7 @@ fun ActiveWorkoutFlow(
     val displayWeightStep = weightStepAmount
     var isOrganizerOpen by remember(state.workout?.workoutId) { mutableStateOf(false) }
     var settingsExerciseId by remember(state.workout?.workoutId) { mutableStateOf<FoundationId?>(null) }
+    var recordsExerciseId by remember(state.workout?.workoutId) { mutableStateOf<FoundationId?>(null) }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -232,6 +234,7 @@ fun ActiveWorkoutFlow(
                 onAdjustActiveRest = onAdjustActiveRest,
                 onSkipActiveRest = onSkipActiveRest,
                 onFocusExercise = onFocusExercise,
+                onShowRecords = { recordsExerciseId = it },
                 showExerciseOverview = state.isExerciseOverviewVisible,
                 weightUnit = weightUnit,
                 weightStepAmount = displayWeightStep,
@@ -264,6 +267,40 @@ fun ActiveWorkoutFlow(
                 onSaveAsDefault = { onSaveConfigurationAsDefault(block.exerciseInstanceId) },
                 onDismiss = { settingsExerciseId = null }
             )
+        }
+
+    state.workout?.exerciseBlocks
+        ?.firstOrNull { it.exerciseInstanceId == recordsExerciseId }
+        ?.let { block ->
+            val records = latestWorkoutRecords(state.personalRecords, block.exerciseCatalogId)
+                .map { it.toProgressPrRow(block.displayName, weightUnit) }
+            FitDialog(onDismissRequest = { recordsExerciseId = null }) {
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+                    FoundationText(block.displayName, style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
+                    FoundationMutedText("Best before this workout")
+                    if (records.isEmpty()) {
+                        FoundationMutedText("No records for this exercise yet.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+                        ) {
+                            items(records, key = { it.recordId.value }) { record ->
+                                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                                    FoundationText(record.kindLabel, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                                    FoundationMutedText("${record.valueLabel} • ${record.achievedDateLabel}")
+                                }
+                            }
+                        }
+                    }
+                    FitButton(
+                        text = "Done",
+                        onClick = { recordsExerciseId = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = FitButtonStyle.Primary
+                    )
+                }
+            }
         }
 }
 
@@ -652,6 +689,7 @@ private fun ActiveWorkoutBottomBar(
     onAdjustActiveRest: (Int) -> Unit,
     onSkipActiveRest: () -> Unit,
     onFocusExercise: (FoundationId) -> Unit,
+    onShowRecords: (FoundationId) -> Unit,
     showExerciseOverview: Boolean,
     weightUnit: WeightUnit,
     weightStepAmount: Double,
@@ -698,7 +736,7 @@ private fun ActiveWorkoutBottomBar(
 
             if (state.isDiscardConfirmationVisible) {
                 FoundationText("Discard workout?", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                FoundationMutedText("This removes the active workout from this device.")
+                FoundationMutedText("This permanently removes the active workout and its logged sets from this device. It cannot be undone.")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
@@ -711,7 +749,7 @@ private fun ActiveWorkoutBottomBar(
                         style = FitButtonStyle.Secondary
                     )
                     FitButton(
-                        text = "Discard",
+                        text = "Discard workout",
                         onClick = onConfirmDiscard,
                         modifier = Modifier.weight(1f),
                         style = FitButtonStyle.Primary
@@ -841,7 +879,11 @@ private fun ActiveWorkoutBottomBar(
             }
 
             focusedBlock?.let { block ->
-                LoggingContextHeader(block = block, workout = workout)
+                LoggingContextHeader(
+                    block = block,
+                    workout = workout,
+                    onShowRecords = { onShowRecords(block.exerciseInstanceId) }
+                )
             }
             focusedBlock?.let { block ->
                 SetRow(
@@ -893,23 +935,11 @@ private fun ActiveWorkoutBottomBar(
                     }
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (state.canUndoLastSet) {
-                    FitButton(
-                        text = "Undo set",
-                        onClick = onUndoLastSet,
-                        modifier = Modifier.weight(1f),
-                        style = FitButtonStyle.Secondary
-                    )
-                }
+            if (state.canUndoLastSet) {
                 FitButton(
-                    text = "Discard",
-                    onClick = onRequestDiscard,
-                    modifier = Modifier.weight(1f),
+                    text = "Undo last set",
+                    onClick = onUndoLastSet,
+                    modifier = Modifier.fillMaxWidth(),
                     style = FitButtonStyle.Secondary
                 )
             }
@@ -923,7 +953,7 @@ private fun ActiveWorkoutBottomBar(
                         text = "Add exercise",
                         onClick = onAddExercise,
                         modifier = Modifier.weight(1f),
-                        style = FitButtonStyle.Primary
+                        style = FitButtonStyle.Secondary
                     )
                     FitButton(
                         text = "Finish workout",
@@ -937,7 +967,7 @@ private fun ActiveWorkoutBottomBar(
                     text = "Add exercise",
                     onClick = onAddExercise,
                     modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
+                    style = FitButtonStyle.Secondary
                 )
             }
         }
@@ -1005,21 +1035,24 @@ private fun formatRest(milliseconds: Long): String {
 @Composable
 private fun LoggingContextHeader(
     block: ExerciseBlockState,
-    workout: ActiveWorkoutView
+    workout: ActiveWorkoutView,
+    onShowRecords: () -> Unit
 ) {
     val circuitLabel = block.groupLabel
     if (circuitLabel == null || block.groupId == null) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FoundationMutedText(
-                listOfNotNull("Logging", workout.routineName).joinToString(" • ")
-            )
-            FoundationText(
-                text = block.displayName,
-                style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                FoundationMutedText(listOfNotNull("Logging", workout.routineName).joinToString(" • "))
+                FoundationText(
+                    text = block.displayName,
+                    style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                )
+            }
+            FoundationTextAction("PRs", onClick = onShowRecords)
         }
         return
     }
@@ -1032,20 +1065,25 @@ private fun LoggingContextHeader(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
     ) {
-        FoundationText(
-            text = circuitLabel,
-            style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
-        )
-        FoundationMutedText(
-            listOfNotNull(
-                if (progress?.isComplete == true) "Complete" else "Round $round of $rounds",
-                next?.let { "Next: ${it.displayName}" }
-            ).joinToString(" • ")
-        )
-        FoundationText(
-            text = block.displayName,
-            style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
-        )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                FoundationText(
+                    text = circuitLabel,
+                    style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                )
+                FoundationMutedText(
+                    listOfNotNull(
+                        if (progress?.isComplete == true) "Complete" else "Round $round of $rounds",
+                        next?.let { "Next: ${it.displayName}" }
+                    ).joinToString(" • ")
+                )
+                FoundationText(
+                    text = block.displayName,
+                    style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
+                )
+            }
+            FoundationTextAction("PRs", onClick = onShowRecords)
+        }
     }
 }
 

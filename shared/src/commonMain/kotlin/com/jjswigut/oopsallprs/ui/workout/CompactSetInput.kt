@@ -59,7 +59,7 @@ fun nextDisplayWeight(current: WeightKg?, delta: Double, unit: WeightUnit): Weig
 }
 
 fun formatDisplayWeight(weight: WeightKg?, unit: WeightUnit): String =
-    weight?.displayValue(unit)?.formatCompact().orEmpty()
+    weight?.displayValue(unit)?.let { (round(it * 100.0) / 100.0).toString().removeSuffix(".0") }.orEmpty()
 
 fun weightUnitLabel(unit: WeightUnit): String =
     when (unit) {

@@ -52,6 +52,7 @@ import com.jjswigut.oopsallprs.domain.model.FailureOutcome
 import com.jjswigut.oopsallprs.domain.model.ExportFile
 import com.jjswigut.oopsallprs.domain.model.ExportSnapshot
 import com.jjswigut.oopsallprs.domain.model.ExportType
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.FullAccessState
 import com.jjswigut.oopsallprs.domain.model.FullAccessStoreStatus
 import com.jjswigut.oopsallprs.domain.model.FoundationId
@@ -1038,6 +1039,15 @@ class SqlFoundationStore(
             // Historical imports and prior charges cannot be distinguished; retain the legacy baseline.
             completionQueries.initializeLegacyFullAccess(Clock.System.now().toDbLong())
             completionQueries.backfillCompletionReceipts()
+        }
+    }
+
+    // Called after history replacement inside the same restore transaction.
+    internal fun reconcileRestoredCompletionCount(restoredCount: Int) {
+        val access = readLocalFullAccess()
+        val restoredTrialUsage = restoredCount.coerceAtMost(FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT)
+        if (restoredTrialUsage > access.normalizedCompletedFreeWorkouts) {
+            persistFullAccess(access.copy(completedFreeWorkouts = restoredTrialUsage))
         }
     }
 

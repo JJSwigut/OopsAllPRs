@@ -1,8 +1,8 @@
 package com.jjswigut.oopsallprs.data.backup
 
 import com.jjswigut.oopsallprs.domain.model.BackupConflictDecision
-import com.jjswigut.oopsallprs.domain.model.BackupDocument
 import com.jjswigut.oopsallprs.domain.model.BackupLinkedFile
+import com.jjswigut.oopsallprs.domain.model.BackupRestorePlan
 import com.jjswigut.oopsallprs.domain.model.BackupRestoreResult
 import com.jjswigut.oopsallprs.domain.model.BackupRevision
 import com.jjswigut.oopsallprs.domain.model.BackupSyncOutcome
@@ -18,6 +18,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
+
+internal class PreparedBackupRestore(
+    val plan: BackupRestorePlan,
+    internal val backup: BackupPackage
+)
 
 class BackupSyncCoordinator(
     private val backupRepository: BackupRepository,
@@ -35,8 +40,30 @@ class BackupSyncCoordinator(
     suspend fun backupNow(): FoundationResult<BackupSyncState> =
         mutationMutex.withLock { syncNowLocked(forceSnapshot = true) }
 
-    suspend fun restoreFromFile(): FoundationResult<BackupRestoreResult> =
-        mutationMutex.withLock { restoreFromFileLocked() }
+    suspend fun saveBackupFile(): FoundationResult<BackupLinkedFile> =
+        mutationMutex.withLock {
+            val adapter = documents
+                ?: return@withLock foundationFailure(FoundationError.Platform("Backup document picker unavailable"))
+            val pkg = when (val result = backupRepository.createPackage()) {
+                is FoundationResult.Failure -> return@withLock result
+                is FoundationResult.Success -> result.value
+            }
+            val content = when (val result = backupRepository.encodePackage(pkg)) {
+                is FoundationResult.Failure -> return@withLock result
+                is FoundationResult.Success -> result.value
+            }
+            adapter.createBackupDocument(suggestedName(pkg), content)
+        }
+
+    internal suspend fun prepareRestoreFromFile(): FoundationResult<PreparedBackupRestore> =
+        mutationMutex.withLock { prepareRestoreFromFileLocked() }
+
+    internal suspend fun restoreFromFile(prepared: PreparedBackupRestore): FoundationResult<BackupRestoreResult> =
+        mutationMutex.withLock {
+            val adapter = documents
+                ?: return@withLock foundationFailure(FoundationError.Platform("Backup document picker unavailable"))
+            restoreWithSafetyBackup(adapter, prepared.backup)
+        }
 
     suspend fun syncLinkedBackupIfAvailable(): FoundationResult<BackupSyncState> =
         mutationMutex.withLock {
@@ -67,13 +94,20 @@ class BackupSyncCoordinator(
         return saveLinkedState(linked, pkg, BackupSyncOutcome.LOCAL_WRITTEN)
     }
 
-    private suspend fun restoreFromFileLocked(): FoundationResult<BackupRestoreResult> {
+    private suspend fun prepareRestoreFromFileLocked(): FoundationResult<PreparedBackupRestore> {
         val adapter = documents ?: return foundationFailure(FoundationError.Platform("Backup document picker unavailable"))
         val document = when (val result = adapter.openBackupDocument()) {
-            is FoundationResult.Failure -> return foundationFailure(result.error)
+            is FoundationResult.Failure -> return result
             is FoundationResult.Success -> result.value
         }
-        return restoreDocument(document)
+        val pkg = when (val result = backupRepository.decodePackage(document.content)) {
+            is FoundationResult.Failure -> return result
+            is FoundationResult.Success -> result.value
+        }
+        return when (val preview = backupRepository.restorePlan(pkg)) {
+            is FoundationResult.Failure -> preview
+            is FoundationResult.Success -> foundationSuccess(PreparedBackupRestore(preview.value, pkg))
+        }
     }
 
     private suspend fun syncNowLocked(forceSnapshot: Boolean = false): FoundationResult<BackupSyncState> {
@@ -142,14 +176,7 @@ class BackupSyncCoordinator(
                     is FoundationResult.Failure -> return failureState(result.error.message)
                     is FoundationResult.Success -> result.value
                 }
-                val safetySnapshot = when (val safety = exportSafetyBackup(adapter)) {
-                    is FoundationResult.Failure -> return failureState(safety.error)
-                    is FoundationResult.Success -> safety.value
-                }
-                when (val restore = backupRepository.restore(
-                    pkg,
-                    expectedLocalRevision = BackupSnapshotIdentity.revision(safetySnapshot)
-                )) {
+                when (val restore = restoreWithSafetyBackup(adapter, pkg)) {
                     is FoundationResult.Failure -> failureState(restore.error)
                     is FoundationResult.Success -> foundationSuccess(acknowledgeRestore(linked, pkg, restore.value))
                 }
@@ -161,27 +188,18 @@ class BackupSyncCoordinator(
         }
     }
 
-    private suspend fun restoreDocument(document: BackupDocument): FoundationResult<BackupRestoreResult> {
-        val pkg = when (val result = backupRepository.decodePackage(document.content)) {
-            is FoundationResult.Failure -> return foundationFailure(result.error)
-            is FoundationResult.Success -> result.value
-        }
-        val adapter = documents ?: return foundationFailure(FoundationError.Platform("Backup document picker unavailable"))
+    private suspend fun restoreWithSafetyBackup(
+        adapter: BackupDocumentAdapter,
+        pkg: BackupPackage
+    ): FoundationResult<BackupRestoreResult> {
         val safetySnapshot = when (val safety = exportSafetyBackup(adapter)) {
-            is FoundationResult.Failure -> return foundationFailure(safety.error)
+            is FoundationResult.Failure -> return safety
             is FoundationResult.Success -> safety.value
         }
-        val restored = backupRepository.restore(
+        return backupRepository.restore(
             pkg,
             expectedLocalRevision = BackupSnapshotIdentity.revision(safetySnapshot)
         )
-        return when (restored) {
-            is FoundationResult.Failure -> restored
-            is FoundationResult.Success -> {
-                val state = acknowledgeRestore(document.linkedFile, pkg, restored.value)
-                foundationSuccess(restored.value.copy(syncWarning = state.lastError))
-            }
-        }
     }
 
     private suspend fun acknowledgeRestore(

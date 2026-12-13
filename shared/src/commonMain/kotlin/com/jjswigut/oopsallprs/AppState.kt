@@ -16,6 +16,7 @@ import com.jjswigut.oopsallprs.dev.DeveloperSeedOutcome
 import com.jjswigut.oopsallprs.dev.DeveloperSeedUseCase
 import com.jjswigut.oopsallprs.domain.model.ActiveSessionState
 import com.jjswigut.oopsallprs.domain.model.FinishWorkoutOutcome
+import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.usecase.ActivePrFeedbackUseCase
 import com.jjswigut.oopsallprs.domain.usecase.CompletedWorkoutCorrectionUseCase
 import com.jjswigut.oopsallprs.domain.usecase.ExerciseCatalogUseCases
@@ -83,6 +84,18 @@ class AppState(
         restored?.activeWorkoutId?.let { activeWorkout.hydrate(it) }
         navigation.hydrate(restored, now)
         profile.hydrate()
+    }
+
+    suspend fun startEmptyWorkout() {
+        when (val result = workoutHome.startEmpty()) {
+            is FoundationResult.Failure -> Unit
+            is FoundationResult.Success -> {
+                activeWorkout.hydrate(result.value.id)
+                refreshActiveSession()
+                exercisePicker.open(result.value.id)
+                navigation.presentActiveWorkout()
+            }
+        }
     }
 
     suspend fun refreshActiveSession(now: Instant = Clock.System.now()) {
@@ -182,7 +195,9 @@ class AppState(
                 activeUx = workouts,
                 preferences = store,
                 notifications = restAlertScheduler,
-                previousDefaults = previousDefaults
+                previousDefaults = previousDefaults,
+                exerciseCatalog = exerciseRepo,
+                loggingConfigurations = exerciseLogging.configurations
             )
             val setLogging = SetLoggingUseCases(
                 workouts = workouts,
@@ -215,7 +230,8 @@ class AppState(
                 activePrFeedback = activePrFeedback,
                 previousDefaults = previousDefaults,
                 configurationManagement = exerciseLogging.management,
-                preferences = store
+                preferences = store,
+                progress = progress
             )
             val exerciseCatalog = ExerciseCatalogUseCases(exerciseRepo, workouts, exerciseLogging.configurations)
             val developerSeeds = if (developerToolsEnabled) {

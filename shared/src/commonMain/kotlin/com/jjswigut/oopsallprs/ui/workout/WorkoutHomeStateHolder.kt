@@ -12,11 +12,19 @@ import com.jjswigut.oopsallprs.domain.usecase.FullAccessUseCases
 import com.jjswigut.oopsallprs.domain.usecase.WorkoutLifecycleUseCases
 import com.jjswigut.oopsallprs.domain.validation.FoundationError
 import com.jjswigut.oopsallprs.ui.history.TemplateListItem
+import com.jjswigut.oopsallprs.ui.history.historyDateLabel
+import com.jjswigut.oopsallprs.ui.history.historyWorkoutTitle
 import com.jjswigut.oopsallprs.ui.history.toTemplateListItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 private const val WORKOUT_LIMIT_REACHED_MESSAGE = "You've used your free workouts."
+
+data class RecentWorkout(
+    val workoutId: FoundationId,
+    val title: String,
+    val dateLabel: String
+)
 
 data class WorkoutHomeState(
     val activeSession: ActiveSessionState? = null,
@@ -25,8 +33,13 @@ data class WorkoutHomeState(
     val fullAccess: FullAccessState = FullAccessState(),
     val isFullAccessPaywallVisible: Boolean = false,
     val fullAccessMessage: String? = null,
-    val errorMessage: String? = null
-)
+    val errorMessage: String? = null,
+    val latestCompletedWorkout: RecentWorkout? = null
+) {
+    val showsTrialIntro: Boolean
+        get() = latestCompletedWorkout == null && !fullAccess.hasFullAccess &&
+            fullAccess.normalizedCompletedFreeWorkouts == 0
+}
 
 class WorkoutHomeStateHolder(
     private val lifecycle: WorkoutLifecycleUseCases,
@@ -42,6 +55,9 @@ class WorkoutHomeStateHolder(
             activeSession = lifecycle.restoreActiveSession().resumable(),
             templates = routines?.listRoutinesByRecentUse().orEmpty().map { it.toTemplateListItem() },
             pendingDeleteTemplate = null,
+            latestCompletedWorkout = lifecycle.latestCompletedWorkout()?.let { workout ->
+                RecentWorkout(workout.id, workout.historyWorkoutTitle(), workout.finishedAt.historyDateLabel())
+            },
             fullAccess = accessState,
             isFullAccessPaywallVisible = if (accessState.canStartWorkout()) {
                 false
@@ -53,17 +69,7 @@ class WorkoutHomeStateHolder(
 
     suspend fun startEmpty(): FoundationResult<ActiveWorkout> {
         requireWorkoutStartAccess()?.let { return it }
-        val result = lifecycle.startEmpty()
-        _state.value = when (result) {
-            is FoundationResult.Failure -> _state.value.copy(errorMessage = result.error.message)
-            is FoundationResult.Success -> _state.value.copy(
-                activeSession = ActiveSessionState(result.value.id, result.value.startedAt, updatedAt = result.value.updatedAt),
-                isFullAccessPaywallVisible = false,
-                fullAccessMessage = null,
-                errorMessage = null
-            )
-        }
-        return result
+        return recordStartResult(lifecycle.startEmpty())
     }
 
     suspend fun discardActive(): FoundationResult<Unit> {
@@ -90,7 +96,20 @@ class WorkoutHomeStateHolder(
             return foundationFailure(error)
         }
         requireWorkoutStartAccess()?.let { return it }
-        val result = lifecycle.startFromRoutine(templateId)
+        return recordStartResult(lifecycle.startFromRoutine(templateId))
+    }
+
+    suspend fun repeatCompletedWorkout(workoutId: FoundationId): FoundationResult<ActiveWorkout> {
+        if (_state.value.activeSession.resumable() != null) {
+            return recordStartResult(foundationFailure(
+                FoundationError.Conflict("An active workout is already in progress")
+            ))
+        }
+        requireWorkoutStartAccess()?.let { return it }
+        return recordStartResult(lifecycle.repeatCompletedWorkout(workoutId))
+    }
+
+    private fun recordStartResult(result: FoundationResult<ActiveWorkout>): FoundationResult<ActiveWorkout> {
         _state.value = when (result) {
             is FoundationResult.Failure -> _state.value.copy(errorMessage = result.error.message)
             is FoundationResult.Success -> _state.value.copy(

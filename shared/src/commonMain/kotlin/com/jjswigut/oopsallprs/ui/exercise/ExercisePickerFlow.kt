@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.jjswigut.oopsallprs.domain.model.ExerciseLoggingMode
 import com.jjswigut.oopsallprs.ds.component.FitButton
 import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
@@ -132,6 +133,21 @@ private fun ExerciseResultList(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
     ) {
+        if (state.query.isBlank() && state.suggestedResults.isNotEmpty()) {
+            item(key = "suggested-label") {
+                FoundationMutedText("Suggested")
+            }
+            items(
+                items = state.suggestedResults,
+                key = { row -> "suggested-${row.exerciseCatalogId.value}" }
+            ) { row ->
+                ExerciseResultRow(
+                    row = row,
+                    isSaving = state.isSaving,
+                    onSelect = { onSelect(row) }
+                )
+            }
+        }
         if (state.query.isBlank() && state.recentResults.isNotEmpty()) {
             item(key = "recent-label") {
                 FoundationMutedText("Recently used")
@@ -146,6 +162,8 @@ private fun ExerciseResultList(
                     onSelect = { onSelect(row) }
                 )
             }
+        }
+        if (state.query.isBlank() && (state.recentResults.isNotEmpty() || state.suggestedResults.isNotEmpty())) {
             item(key = "all-label") {
                 FoundationMutedText("All exercises")
             }
@@ -185,7 +203,10 @@ private fun ExerciseResultRow(
     isSaving: Boolean,
     onSelect: () -> Unit
 ) {
-    FitListRow(onClick = onSelect) {
+    FitListRow(
+        modifier = Modifier.semantics { contentDescription = "Add ${row.displayName}" },
+        onClick = onSelect
+    ) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
@@ -199,6 +220,7 @@ private fun ExerciseResultRow(
         FitButton(
             text = if (isSaving) "Adding..." else "Add",
             onClick = onSelect,
+            modifier = Modifier.semantics { contentDescription = "Add ${row.displayName}" },
             style = FitButtonStyle.Primary
         )
     }

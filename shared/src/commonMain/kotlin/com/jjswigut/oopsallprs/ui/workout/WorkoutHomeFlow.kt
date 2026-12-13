@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.ds.component.FitButton
 import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
@@ -49,7 +52,8 @@ fun WorkoutHomeFlow(
     onRequestDeleteTemplate: (FoundationId) -> Unit = {},
     onCancelDeleteTemplate: () -> Unit = {},
     onConfirmDeleteTemplate: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRepeatWorkout: (FoundationId) -> Unit = {}
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         val hasActiveSession = state.activeSession != null
@@ -65,10 +69,56 @@ fun WorkoutHomeFlow(
                 FoundationMutedText(
                     when {
                         hasActiveSession -> "A workout is already in progress"
-                        state.templates.isEmpty() -> "Start your first workout"
+                        state.templates.isEmpty() && state.latestCompletedWorkout == null -> "Start your first workout"
+                        state.templates.isEmpty() -> "Start fresh or repeat your last workout"
                         else -> "Start fresh or use a saved template"
                     }
                 )
+            }
+            if (!hasActiveSession) {
+                val lastWorkout = state.latestCompletedWorkout
+                val startLabel = if (state.templates.isEmpty() && lastWorkout == null) {
+                    "Start workout"
+                } else {
+                    "Start empty workout"
+                }
+                val primaryLabel = if (lastWorkout == null) startLabel else "Repeat last workout"
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                    FitStartButton(
+                        text = primaryLabel,
+                        onClick = {
+                            if (lastWorkout == null) onStartEmpty() else onRepeatWorkout(lastWorkout.workoutId)
+                        },
+                        modifier = Modifier.fillMaxWidth().foundationTouchTarget(primaryLabel)
+                    )
+                    if (lastWorkout != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+                        ) {
+                            BasicText(
+                                text = lastWorkout.title,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = FitTheme.type.caption.copy(color = FitTheme.colors.onSurfaceMuted)
+                            )
+                            FoundationMutedText(lastWorkout.dateLabel)
+                        }
+                    } else if (state.showsTrialIntro) {
+                        FoundationMutedText(
+                            "$FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts · One-time unlock · No subscription"
+                        )
+                    }
+                }
+                if (lastWorkout != null) {
+                    FitButton(
+                        text = startLabel,
+                        onClick = onStartEmpty,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = FitButtonStyle.Secondary
+                    )
+                }
             }
             if (state.templates.isNotEmpty()) {
                 FitCard(glow = FitTheme.glow.none) {
@@ -143,20 +193,8 @@ fun WorkoutHomeFlow(
                         }
                     }
                 }
-                if (!hasActiveSession) {
-                    FitStartButton(
-                        text = "Start empty workout",
-                        onClick = onStartEmpty,
-                        modifier = Modifier.foundationTouchTarget("Start empty workout")
-                    )
-                }
             } else {
                 if (!hasActiveSession) {
-                    FitStartButton(
-                        text = "Start workout",
-                        onClick = onStartEmpty,
-                        modifier = Modifier.foundationTouchTarget("Start workout")
-                    )
                     FitButton(
                         text = "Create routine",
                         onClick = onCreateRoutine,
@@ -185,7 +223,7 @@ fun WorkoutHomeFlow(
 }
 
 @Composable
-private fun FullAccessRequiredDialog(
+internal fun FullAccessRequiredDialog(
     access: ProfileFullAccessStatus,
     onPurchaseLifetimeUnlock: () -> Unit,
     onRestorePurchases: () -> Unit,

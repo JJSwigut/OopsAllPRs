@@ -127,9 +127,14 @@ private fun Effort.displayLabel(): String? =
 internal fun ActivePrFeedback.displayLabel(reps: Int?, weightUnit: WeightUnit): String {
     if (kind == ActivePrFeedbackKind.WEIGHT_FOR_REPS) {
         val weight = WeightKg(newValue)
-        return "New ${reps ?: 0}-rep PR: ${formatDisplayWeight(weight, weightUnit)} ${weightUnitLabel(weightUnit)} x ${reps ?: 0}"
+        val value = "${formatDisplayWeight(weight, weightUnit)} ${weightUnitLabel(weightUnit)} x ${reps ?: 0}"
+        return when {
+            previousValue != null -> "New ${reps ?: 0}-rep PR: $value"
+            hasPriorExerciseEvidence -> "First ${reps ?: 0}-rep set: $value"
+            else -> "Baseline set: $value"
+        }
     }
-    val prefix = if (previousValue == null) "New PR" else "PR"
+    val prefix = if (previousValue == null) "Baseline" else "New PR"
     val value = when (kind) {
         ActivePrFeedbackKind.BODYWEIGHT_REPS -> "${newValue.toInt()} reps"
         ActivePrFeedbackKind.WEIGHT_FOR_REPS -> error("Weighted feedback returns above")

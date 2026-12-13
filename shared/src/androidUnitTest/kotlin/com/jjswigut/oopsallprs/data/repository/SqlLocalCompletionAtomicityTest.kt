@@ -4,6 +4,8 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.jjswigut.oopsallprs.db.WorkoutDatabase
 import com.jjswigut.oopsallprs.domain.model.ExerciseReference
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
+import com.jjswigut.oopsallprs.domain.model.FullAccessStoreStatus
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.SetKind
@@ -186,7 +188,7 @@ class SqlLocalCompletionAtomicityTest {
     }
 
     @Test
-    fun restoreInitializesMissingAllowanceFromLocalHistoryNotImportedHistory() = runTest {
+    fun restoreRaisesTrialUsageToAtLeastTheRestoredHistoryCount() = runTest {
         val sourceHarness = SqlFoundationStoreTestHarness()
         val localHarness = SqlFoundationStoreTestHarness()
         try {
@@ -203,7 +205,7 @@ class SqlLocalCompletionAtomicityTest {
             SqlBackupRepository(localHarness.database, local.store).restore(incoming).successValue()
 
             assertEquals(3, local.store.completedWorkouts().size)
-            assertEquals(1, local.store.loadFullAccess().completedFreeWorkouts)
+            assertEquals(3, local.store.loadFullAccess().completedFreeWorkouts)
             assertNotNull(localHarness.database.localCompletionQueriesQueries.selectCompletionReceipt(localId.value).executeAsOneOrNull())
             incoming.completedWorkouts.forEach {
                 assertNull(localHarness.database.localCompletionQueriesQueries.selectCompletionReceipt(it.sourceActiveWorkoutId).executeAsOneOrNull())
@@ -211,6 +213,39 @@ class SqlLocalCompletionAtomicityTest {
         } finally {
             sourceHarness.driver.close()
             localHarness.driver.close()
+        }
+    }
+
+    @Test
+    fun restoreCapsImportedUsagePreservesPurchaseAndNeverReducesUsedAllowance() = runTest {
+        val harness = SqlFoundationStoreTestHarness()
+        try {
+            val repos = harness.repositories()
+            val backup = SqlBackupRepository(harness.database, repos.store)
+            val access = repos.store.updateFullAccess {
+                it.copy(
+                    lifetimeUnlocked = true,
+                    storeStatus = FullAccessStoreStatus.AVAILABLE,
+                    updatedAt = instant(123)
+                )
+            }.successValue()
+            val empty = backup.createPackage().successValue()
+            repeat(FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT + 2) {
+                repos.store.finishActiveWorkout(startLogged(repos), instant(2_000)).successValue()
+            }
+            val manyWorkouts = backup.createPackage().successValue()
+
+            backup.restore(manyWorkouts).successValue()
+
+            val capped = access.copy(completedFreeWorkouts = FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT)
+            assertEquals(capped, repos.store.loadFullAccess())
+
+            backup.restore(empty).successValue()
+
+            assertTrue(repos.store.completedWorkouts().isEmpty())
+            assertEquals(capped, repos.store.loadFullAccess())
+        } finally {
+            harness.driver.close()
         }
     }
 
