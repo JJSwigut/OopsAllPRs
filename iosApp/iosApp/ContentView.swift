@@ -21,7 +21,7 @@ struct SharedAppView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         let developerToolsEnabled: Bool
         #if DEBUG
-        developerToolsEnabled = true
+        developerToolsEnabled = !ProcessInfo.processInfo.arguments.contains("-skipDemoSeed")
         #else
         developerToolsEnabled = false
         #endif

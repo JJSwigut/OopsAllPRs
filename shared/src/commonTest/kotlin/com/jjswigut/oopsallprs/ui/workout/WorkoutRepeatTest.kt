@@ -36,6 +36,37 @@ class WorkoutRepeatTest {
     }
 
     @Test
+    fun trialStatusStaysQuietUntilNearTheLimitAndNamesTheExhaustedAction() {
+        assertNull(WorkoutHomeState().trialStatusMessage)
+        assertEquals(
+            "2 free workouts remaining.",
+            WorkoutHomeState(
+                fullAccess = FullAccessState(completedFreeWorkouts = FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT - 2)
+            ).trialStatusMessage
+        )
+        assertEquals(
+            "1 free workout remaining.",
+            WorkoutHomeState(
+                fullAccess = FullAccessState(completedFreeWorkouts = FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT - 1)
+            ).trialStatusMessage
+        )
+        assertEquals(
+            "You've used all $FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts.",
+            WorkoutHomeState(
+                fullAccess = FullAccessState(completedFreeWorkouts = FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT)
+            ).trialStatusMessage
+        )
+        assertNull(
+            WorkoutHomeState(
+                fullAccess = FullAccessState(
+                    completedFreeWorkouts = FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT,
+                    lifetimeUnlocked = true
+                )
+            ).trialStatusMessage
+        )
+    }
+
+    @Test
     fun trainTracksLatestWithoutTemplatesAndHistoryCanRepeatAnOlderWorkout() = runTest {
         val harness = FoundationHarness()
         val first = harness.completedWorkout("First exercise", 1000)

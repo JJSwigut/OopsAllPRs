@@ -2,6 +2,7 @@ package com.jjswigut.oopsallprs.ui.workout
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,12 +11,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,34 +58,61 @@ fun WorkoutHomeFlow(
     modifier: Modifier = Modifier,
     onRepeatWorkout: (FoundationId) -> Unit = {}
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val hasActiveSession = state.activeSession != null
+        val firstRun = !hasActiveSession && state.templates.isEmpty() &&
+            state.latestCompletedWorkout == null && state.fullAccess.canStartWorkout()
+        val showBrandLockup = firstRun && maxHeight >= 480.dp && LocalDensity.current.fontScale < 1.3f
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = FitTheme.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
-            ) {
-                WorkoutHomeContent(
-                    state = state,
-                    hasActiveSession = hasActiveSession,
-                    onStartRoutine = onStartRoutine,
-                    onCreateRoutine = onCreateRoutine,
-                    onEditRoutine = onEditRoutine,
-                    onRequestDeleteTemplate = onRequestDeleteTemplate,
-                    onCancelDeleteTemplate = onCancelDeleteTemplate,
-                    onConfirmDeleteTemplate = onConfirmDeleteTemplate
-                )
-            }
-            if (!hasActiveSession) {
-                WorkoutHomeActionDock(
-                    state = state,
-                    onStartEmpty = onStartEmpty,
-                    onRepeatWorkout = onRepeatWorkout
-                )
+            if (firstRun) {
+                if (showBrandLockup) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FirstRunBrandLockup()
+                        }
+                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = FitTheme.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md, Alignment.Bottom)
+                    ) {
+                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = FitTheme.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
+                ) {
+                    WorkoutHomeContent(
+                        state = state,
+                        hasActiveSession = hasActiveSession,
+                        onStartRoutine = onStartRoutine,
+                        onCreateRoutine = onCreateRoutine,
+                        onEditRoutine = onEditRoutine,
+                        onRequestDeleteTemplate = onRequestDeleteTemplate,
+                        onCancelDeleteTemplate = onCancelDeleteTemplate,
+                        onConfirmDeleteTemplate = onConfirmDeleteTemplate
+                    )
+                }
+                if (!hasActiveSession) {
+                    WorkoutHomeActionDock(
+                        state = state,
+                        onStartEmpty = onStartEmpty,
+                        onRepeatWorkout = onRepeatWorkout
+                    )
+                }
             }
         }
         if (state.isFullAccessPaywallVisible) {
@@ -92,6 +124,59 @@ fun WorkoutHomeFlow(
                 onDismiss = onDismissFullAccessPaywall
             )
         }
+    }
+}
+
+@Composable
+private fun FirstRunActionGroup(
+    state: WorkoutHomeState,
+    onStartEmpty: () -> Unit,
+    onCreateRoutine: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = FitTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
+    ) {
+        FirstRunGuidance(state)
+        state.trialStatusMessage?.let { FoundationMutedText(it) }
+        FitStartButton(
+            text = "Start workout",
+            onClick = onStartEmpty,
+            modifier = Modifier.fillMaxWidth().foundationTouchTarget("Start workout")
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            FoundationTextAction("Create a routine", onClick = onCreateRoutine)
+        }
+        state.errorMessage?.let { message ->
+            FoundationText(
+                text = message,
+                style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FirstRunBrandLockup() {
+    val accent = FitTheme.colors.accent
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
+    ) {
+        Canvas(modifier = Modifier.size(width = 56.dp, height = 36.dp)) {
+            val strokeWidth = size.minDimension * 0.12f
+            val strokeCap = StrokeCap.Round
+            val centerY = size.height * 0.5f
+            drawLine(accent, Offset(size.width * 0.25f, centerY), Offset(size.width * 0.75f, centerY), strokeWidth, strokeCap)
+            drawLine(accent, Offset(size.width * 0.20f, size.height * 0.30f), Offset(size.width * 0.20f, size.height * 0.70f), strokeWidth, strokeCap)
+            drawLine(accent, Offset(size.width * 0.32f, size.height * 0.22f), Offset(size.width * 0.32f, size.height * 0.78f), strokeWidth, strokeCap)
+            drawLine(accent, Offset(size.width * 0.68f, size.height * 0.22f), Offset(size.width * 0.68f, size.height * 0.78f), strokeWidth, strokeCap)
+            drawLine(accent, Offset(size.width * 0.80f, size.height * 0.30f), Offset(size.width * 0.80f, size.height * 0.70f), strokeWidth, strokeCap)
+        }
+        FoundationText(
+            "Oops All PRs",
+            style = FitTheme.type.label.copy(color = FitTheme.colors.onSurfaceMuted)
+        )
     }
 }
 
@@ -113,19 +198,6 @@ private fun WorkoutHomeContent(
                 FoundationMutedText("Resume from the active workout banner.")
             }
         }
-        state.templates.isEmpty() && state.latestCompletedWorkout == null -> {
-            FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
-                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-                    FoundationText("Start with one set", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                    FoundationMutedText("Start a workout, add an exercise, then tap Log set.")
-                    if (state.showsTrialIntro) {
-                        FoundationMutedText(
-                            "$FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts · One-time unlock · No subscription"
-                        )
-                    }
-                }
-            }
-        }
         state.templates.isEmpty() && state.latestCompletedWorkout != null -> {
             RecentWorkoutSummary(state.latestCompletedWorkout)
         }
@@ -143,12 +215,9 @@ private fun WorkoutHomeContent(
             onConfirmDeleteTemplate = onConfirmDeleteTemplate
         )
     } else if (!hasActiveSession) {
-        FitButton(
-            text = "Create routine",
-            onClick = onCreateRoutine,
-            modifier = Modifier.fillMaxWidth(),
-            style = FitButtonStyle.Secondary
-        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            FoundationTextAction("Create a routine", onClick = onCreateRoutine)
+        }
     }
 
     state.errorMessage?.let { message ->
@@ -156,6 +225,21 @@ private fun WorkoutHomeContent(
             text = message,
             style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)
         )
+    }
+}
+
+@Composable
+private fun FirstRunGuidance(state: WorkoutHomeState) {
+    FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
+        Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+            FoundationText("Start with one set", style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
+            FoundationMutedText("Start a workout, add an exercise, then tap Log set.")
+            if (state.showsTrialIntro) {
+                FoundationMutedText(
+                    "$FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts · One-time unlock · No subscription"
+                )
+            }
+        }
     }
 }
 
@@ -271,7 +355,13 @@ private fun WorkoutHomeActionDock(
     onRepeatWorkout: (FoundationId) -> Unit
 ) {
     val lastWorkout = state.latestCompletedWorkout
-    val startLabel = if (lastWorkout == null) "Start workout" else "Start empty workout"
+    val startBlocked = !state.fullAccess.canStartWorkout()
+    val startLabel = when {
+        startBlocked && LocalDensity.current.fontScale >= 1.3f -> "Unlock"
+        startBlocked -> "Unlock to continue"
+        lastWorkout == null -> "Start workout"
+        else -> "Start empty workout"
+    }
     val repeatLabel = if (LocalDensity.current.fontScale >= 1.3f) "Repeat workout" else "Repeat last workout"
     Column(
         modifier = Modifier
@@ -293,6 +383,11 @@ private fun WorkoutHomeActionDock(
                 )
                 FoundationMutedText(lastWorkout.dateLabel)
             }
+        }
+        state.trialStatusMessage?.let { message ->
+            FoundationMutedText(message)
+        }
+        if (lastWorkout != null && !startBlocked) {
             FitStartButton(
                 text = repeatLabel,
                 onClick = { onRepeatWorkout(lastWorkout.workoutId) },
@@ -308,7 +403,9 @@ private fun WorkoutHomeActionDock(
             FitStartButton(
                 text = startLabel,
                 onClick = onStartEmpty,
-                modifier = Modifier.fillMaxWidth().foundationTouchTarget(startLabel)
+                modifier = Modifier.fillMaxWidth().foundationTouchTarget(
+                    if (startBlocked) "Unlock to continue" else startLabel
+                )
             )
         }
     }
@@ -327,8 +424,7 @@ internal fun FullAccessRequiredDialog(
         modifier = Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
-            FoundationText("You've used your free workouts.", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-            FoundationMutedText("Unlock unlimited workout logging forever.")
+            FoundationText("Free workouts used", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
             FullAccessPurchaseOptions(access, onPurchaseLifetimeUnlock, onRestorePurchases, onRetryStoreOffer)
             FitButton(
                 text = "Not now",

@@ -65,16 +65,29 @@ data class ProfileFullAccessStatus(
     val isFreeLimitReached: Boolean = false,
     val hasFullAccess: Boolean = false,
     val isStoreBusy: Boolean = false,
+    val activeStoreOperation: FullAccessStoreOperation? = null,
     val error: String? = null,
+    val storeOperationError: String? = null,
     val storeMessage: String? = null
 ) {
+    val hasPendingPurchase: Boolean
+        get() = listOfNotNull(error, storeOperationError, storeMessage, access.lastError).any {
+            it.isPendingPurchaseMessage()
+        }
     val canPurchase: Boolean
-        get() = !hasFullAccess && !isStoreBusy && offerState is FullAccessOfferState.Available
+        get() = !hasFullAccess && !isStoreBusy && !hasPendingPurchase && offerState is FullAccessOfferState.Available
     val offerLabel: String
         get() = (offerState as? FullAccessOfferState.Available)?.offer?.priceLabel.orEmpty()
     val termsLabel: String
         get() = (offerState as? FullAccessOfferState.Available)?.offer?.termsLabel.orEmpty()
 }
+
+enum class FullAccessStoreOperation { PURCHASE, RESTORE }
+
+internal fun String.isPendingPurchaseMessage(): Boolean =
+    contains("pending", ignoreCase = true) ||
+        contains("not confirmed", ignoreCase = true) ||
+        contains("may still complete", ignoreCase = true)
 
 enum class BackupSetupStep {
     INTRO,
@@ -594,8 +607,13 @@ class ProfileStateHolder(
     }
 
     private suspend fun refreshStoreOfferLocked(): FullAccessOfferState {
-        _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-            offerState = FullAccessOfferState.Loading, isStoreBusy = true, error = null
+        // Reloading the price tells us nothing about an outstanding payment.
+        val previous = _state.value.fullAccessStatus
+        _state.value = _state.value.copy(fullAccessStatus = previous.copy(
+            offerState = FullAccessOfferState.Loading,
+            isStoreBusy = true,
+            error = previous.error?.takeIf { it.isPendingPurchaseMessage() },
+            storeOperationError = previous.storeOperationError?.takeIf { it.isPendingPurchaseMessage() }
         ))
         try {
             val offer = fullAccess?.loadLifetimeOffer()
@@ -615,6 +633,10 @@ class ProfileStateHolder(
     suspend fun purchaseLifetimeUnlock(): FoundationResult<FullAccessState> = storeMutex.withLock {
         if (_state.value.fullAccessStatus.hasFullAccess) {
             foundationSuccess(_state.value.fullAccessStatus.access)
+        } else if (_state.value.fullAccessStatus.hasPendingPurchase) {
+            fullAccessFailure(FoundationError.Conflict(
+                "This purchase is still pending. Use Restore purchase to check its status before buying again."
+            ))
         } else if (_state.value.fullAccessStatus.offerState !is FullAccessOfferState.Available) {
             fullAccessFailure(FoundationError.Platform("Load the store offer before purchasing. Try again."))
         } else {
@@ -630,7 +652,11 @@ class ProfileStateHolder(
         val access = fullAccess
             ?: return fullAccessFailure(FoundationError.Platform("Store purchases unavailable"))
         _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-            isStoreBusy = true, error = null, storeMessage = null
+            isStoreBusy = true,
+            activeStoreOperation = if (restore) FullAccessStoreOperation.RESTORE else FullAccessStoreOperation.PURCHASE,
+            error = null,
+            storeOperationError = null,
+            storeMessage = if (restore) "Restore in progress" else "Purchase in progress"
         ))
         return try {
             val result = if (restore) access.restorePurchases() else access.purchaseLifetimeUnlock()
@@ -645,7 +671,13 @@ class ProfileStateHolder(
                         else -> null
                     }
                     val status = accessStatus(result.value, _state.value.fullAccessStatus.offerState, error = null)
-                        .copy(isStoreBusy = true, error = null, storeMessage = message)
+                        .copy(
+                            isStoreBusy = true,
+                            activeStoreOperation = if (restore) FullAccessStoreOperation.RESTORE else FullAccessStoreOperation.PURCHASE,
+                            error = null,
+                            storeOperationError = null,
+                            storeMessage = message
+                        )
                     _state.value = _state.value.copy(
                         fullAccessStatus = status,
                         isUnlockDialogVisible = !unlocked && _state.value.isUnlockDialogVisible,
@@ -659,13 +691,17 @@ class ProfileStateHolder(
             }
         } catch (cancellation: CancellationException) {
             _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-                error = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again."
+                error = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again.",
+                storeOperationError = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again."
             ))
             throw cancellation
         } catch (error: Exception) {
             fullAccessFailure(FoundationError.Platform(error.message ?: "Store operation failed. Try again."))
         } finally {
-            _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(isStoreBusy = false))
+            _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
+                isStoreBusy = false,
+                activeStoreOperation = null
+            ))
         }
     }
 
@@ -709,7 +745,12 @@ class ProfileStateHolder(
             detailLabel = "Unlimited workout logging is unlocked."
         )
         return accessStatus(access.loadState(), _state.value.fullAccessStatus.offerState, error = null)
-            .copy(isStoreBusy = _state.value.fullAccessStatus.isStoreBusy, storeMessage = _state.value.fullAccessStatus.storeMessage)
+            .copy(
+                isStoreBusy = _state.value.fullAccessStatus.isStoreBusy,
+                activeStoreOperation = _state.value.fullAccessStatus.activeStoreOperation,
+                storeOperationError = _state.value.fullAccessStatus.storeOperationError,
+                storeMessage = _state.value.fullAccessStatus.storeMessage
+            )
     }
 
     private fun currentFullAccess(): FullAccessState =
@@ -720,7 +761,13 @@ class ProfileStateHolder(
 
     private fun fullAccessFailure(error: FoundationError): FoundationResult<FullAccessState> {
         _state.value = _state.value.copy(
-            fullAccessStatus = _state.value.fullAccessStatus.copy(isStoreBusy = false, error = error.message, storeMessage = null)
+            fullAccessStatus = _state.value.fullAccessStatus.copy(
+                isStoreBusy = false,
+                activeStoreOperation = null,
+                error = error.message,
+                storeOperationError = error.message,
+                storeMessage = null
+            )
         )
         return foundationFailure(error)
     }
@@ -835,7 +882,7 @@ class ProfileStateHolder(
             isFreeLimitReached = !access.hasFullAccess && completed >= freeWorkoutLimit,
             hasFullAccess = access.hasFullAccess,
             isStoreBusy = false,
-            error = error ?: access.lastError
+            error = error ?: access.lastError?.takeIf { it.isPendingPurchaseMessage() }
         )
     }
 }

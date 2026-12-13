@@ -18,7 +18,7 @@ usage() {
 Usage: tools/ios_simulator_smoke.sh
 
 Builds the debug iOS simulator app, installs it on a disposable simulator,
-launches it, and captures a settled screenshot.
+launches without demo data, and verifies the first workout action.
 
 Environment:
   IOS_SMOKE_DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro
@@ -95,7 +95,7 @@ xcrun simctl boot "$created_udid"
 xcrun simctl bootstatus "$created_udid" -b
 xcrun simctl install "$created_udid" "$app_path"
 
-launch_output="$(xcrun simctl launch "$created_udid" "$bundle_id")"
+launch_output="$(xcrun simctl launch "$created_udid" "$bundle_id" -skipDemoSeed)"
 screenshot_path="$artifact_dir/launch.png"
 launch_path="$artifact_dir/launch.txt"
 probe_path="$artifact_dir/.launch-probe.png"
@@ -108,7 +108,7 @@ if [[ ! "$render_timeout" =~ ^[1-9][0-9]*$ ]] || [[ ! "$render_poll" =~ ^[1-9][0
   exit 2
 fi
 
-# Debug can resume a seeded workout. Require controls from either usable screen.
+# A new user must land on Train without a demo workout or a purchase prompt.
 screen_is_ready() {
   swift - "$1" <<'SWIFT'
 import Foundation
@@ -128,11 +128,8 @@ do {
 let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
 let normalized = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 let showsTrain = normalized.contains("train")
-let showsStartAction = normalized.contains("start workout") ||
-    normalized.contains("repeat workout") ||
-    normalized.contains("repeat last workout")
-let showsEditor = normalized.contains("log set") && normalized.contains("add exercise")
-exit((showsTrain && showsStartAction) || showsEditor ? 0 : 1)
+let showsStartAction = normalized.contains("start workout")
+exit(showsTrain && showsStartAction ? 0 : 1)
 SWIFT
 }
 
@@ -151,7 +148,7 @@ if [ "$rendered" -ne 1 ]; then
   if [ -s "$probe_path" ]; then
     cp "$probe_path" "$screenshot_path"
   fi
-  echo "iOS app did not render Train or the workout editor within ${render_timeout}s. Last screenshot: $screenshot_path" >&2
+  echo "iOS app did not render the first workout action within ${render_timeout}s. Last screenshot: $screenshot_path" >&2
   exit 6
 fi
 

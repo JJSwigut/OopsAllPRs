@@ -3,6 +3,7 @@ package com.jjswigut.oopsallprs.ui.workout
 import com.jjswigut.oopsallprs.domain.model.ActiveSessionState
 import com.jjswigut.oopsallprs.domain.model.ActiveWorkout
 import com.jjswigut.oopsallprs.domain.model.FullAccessState
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.foundationFailure
@@ -46,6 +47,21 @@ data class WorkoutHomeState(
     val showsTrialIntro: Boolean
         get() = latestCompletedWorkout == null && !fullAccess.hasFullAccess &&
             fullAccess.normalizedCompletedFreeWorkouts == 0
+
+    val trialStatusMessage: String?
+        get() = if (fullAccess.hasFullAccess) {
+            null
+        } else {
+            when {
+                fullAccess.remainingFreeWorkouts == 0 ->
+                    "You've used all $FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts."
+                fullAccess.remainingFreeWorkouts <= 2 -> {
+                    val count = fullAccess.remainingFreeWorkouts
+                    "$count free ${if (count == 1) "workout" else "workouts"} remaining."
+                }
+                else -> null
+            }
+        }
 }
 
 class WorkoutHomeStateHolder(
