@@ -10,6 +10,9 @@ insertCompletionReceipt:
 INSERT OR IGNORE INTO local_workout_completion_receipts(source_active_workout_id)
 VALUES (?);
 
+countCompletedWorkoutsForLegacyAllowance:
+SELECT COUNT(*) FROM completed_workouts;
+
 initializeLegacyFullAccess:
 INSERT OR IGNORE INTO full_access_state(
     singleton_id, completed_free_workouts, lifetime_active, store_status, last_error, updated_at

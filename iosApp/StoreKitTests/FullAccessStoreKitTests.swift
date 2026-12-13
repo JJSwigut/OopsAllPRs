@@ -3,6 +3,18 @@ import StoreKitTest
 import XCTest
 
 @available(iOS 15.0, *)
+final class FullAccessStoreKitWarmupTests: XCTestCase {
+    // The smoke runner invokes this in a separate process to load the local fixture
+    // before the app-hosted entitlement tests start on a cold simulator.
+    func testLoadsLocalConfiguration() throws {
+        let configurationURL = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "FullAccess", withExtension: "storekit")
+        )
+        _ = try SKTestSession(contentsOf: configurationURL)
+    }
+}
+
+@available(iOS 15.0, *)
 final class FullAccessStoreKitTests: XCTestCase {
     private static let productID = "lifetime_unlock"
     private var session: SKTestSession!
@@ -12,8 +24,8 @@ final class FullAccessStoreKitTests: XCTestCase {
             Bundle(for: Self.self).url(forResource: "FullAccess", withExtension: "storekit")
         )
         session = try SKTestSession(contentsOf: configurationURL)
-        session.disableDialogs = true
         session.resetToDefaultState()
+        session.disableDialogs = true
         session.clearTransactions()
     }
 

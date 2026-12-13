@@ -25,6 +25,8 @@ Environment:
   IOS_SMOKE_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-27-0
   IOS_SMOKE_ARTIFACT_DIR=build/smoke/ios
   IOS_SMOKE_DERIVED_DATA_PATH=build/ios-derived-debug-smoke
+  IOS_SMOKE_RENDER_TIMEOUT_SECONDS=60
+  IOS_SMOKE_RENDER_POLL_SECONDS=2
   IOS_SMOKE_KEEP_SIMULATOR=1
 
 The script creates and deletes only the simulator it created. It never selects
@@ -94,49 +96,68 @@ xcrun simctl bootstatus "$created_udid" -b
 xcrun simctl install "$created_udid" "$app_path"
 
 launch_output="$(xcrun simctl launch "$created_udid" "$bundle_id")"
-sleep "${IOS_SMOKE_LAUNCH_SETTLE_SECONDS:-15}"
-
 screenshot_path="$artifact_dir/launch.png"
 launch_path="$artifact_dir/launch.txt"
-xcrun simctl io "$created_udid" screenshot "$screenshot_path"
+probe_path="$artifact_dir/.launch-probe.png"
 printf '%s\n' "$launch_output" > "$launch_path"
 
-if [ ! -s "$screenshot_path" ]; then
-  echo "iOS app launched but no screenshot was captured: $screenshot_path" >&2
+render_timeout="${IOS_SMOKE_RENDER_TIMEOUT_SECONDS:-60}"
+render_poll="${IOS_SMOKE_RENDER_POLL_SECONDS:-2}"
+if [[ ! "$render_timeout" =~ ^[1-9][0-9]*$ ]] || [[ ! "$render_poll" =~ ^[1-9][0-9]*$ ]]; then
+  echo "IOS_SMOKE_RENDER_TIMEOUT_SECONDS and IOS_SMOKE_RENDER_POLL_SECONDS must be positive integers." >&2
+  exit 2
+fi
+
+# Debug can resume a seeded workout. Require controls from either usable screen.
+screen_is_ready() {
+  swift - "$1" <<'SWIFT'
+import Foundation
+import Vision
+
+let path = CommandLine.arguments[1]
+let request = VNRecognizeTextRequest()
+// Bound Vision even when the simulator host is under load.
+DispatchQueue.global().asyncAfter(deadline: .now() + 8) { exit(1) }
+request.recognitionLevel = .fast
+request.usesLanguageCorrection = false
+do {
+    try VNImageRequestHandler(url: URL(fileURLWithPath: path)).perform([request])
+} catch {
+    exit(1)
+}
+let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+let normalized = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+let showsTrain = normalized.contains("train")
+let showsStartAction = normalized.contains("start workout") ||
+    normalized.contains("repeat workout") ||
+    normalized.contains("repeat last workout")
+let showsEditor = normalized.contains("log set") && normalized.contains("add exercise")
+exit((showsTrain && showsStartAction) || showsEditor ? 0 : 1)
+SWIFT
+}
+
+render_deadline=$((SECONDS + render_timeout))
+rendered=0
+while (( SECONDS <= render_deadline )); do
+  xcrun simctl io "$created_udid" screenshot "$probe_path" >/dev/null
+  if [ -s "$probe_path" ] && screen_is_ready "$probe_path"; then
+    rendered=1
+    break
+  fi
+  sleep "$render_poll"
+done
+
+if [ "$rendered" -ne 1 ]; then
+  if [ -s "$probe_path" ]; then
+    cp "$probe_path" "$screenshot_path"
+  fi
+  echo "iOS app did not render Train or the workout editor within ${render_timeout}s. Last screenshot: $screenshot_path" >&2
   exit 6
 fi
 
-# A launch command and PNG alone can capture the simulator's blank startup
-# surface. Sample the rendered image to reject that case without assuming a
-# particular screen or locale.
-if ! swift - "$screenshot_path" <<'SWIFT'
-import AppKit
-import Foundation
-
-let path = CommandLine.arguments[1]
-guard let image = NSImage(contentsOfFile: path),
-      let tiff = image.tiffRepresentation,
-      let bitmap = NSBitmapImageRep(data: tiff) else {
-    exit(1)
-}
-
-var colors = Set<UInt32>()
-let xStride = max(1, bitmap.pixelsWide / 32)
-let yStride = max(1, bitmap.pixelsHigh / 64)
-for y in stride(from: 0, to: bitmap.pixelsHigh, by: yStride) {
-    for x in stride(from: 0, to: bitmap.pixelsWide, by: xStride) {
-        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-        let red = UInt32((color.redComponent * 255).rounded())
-        let green = UInt32((color.greenComponent * 255).rounded())
-        let blue = UInt32((color.blueComponent * 255).rounded())
-        colors.insert((red << 16) | (green << 8) | blue)
-    }
-}
-
-exit(colors.count >= 16 ? 0 : 1)
-SWIFT
-then
-  echo "iOS app did not render a sufficiently varied UI after launch. Screenshot: $screenshot_path" >&2
+xcrun simctl io "$created_udid" screenshot "$screenshot_path"
+if [ ! -s "$screenshot_path" ] || ! screen_is_ready "$screenshot_path"; then
+  echo "iOS app did not retain a usable workout screen in the final capture: $screenshot_path" >&2
   exit 6
 fi
 

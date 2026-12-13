@@ -25,7 +25,8 @@ data class BackupPackageDto(
     val completedWorkouts: List<CompletedWorkoutDto>,
     val personalRecords: List<PersonalRecordDto>,
     val progressPoints: List<ProgressPointDto>,
-    val exportMetadata: List<ExportSnapshotDto>
+    val exportMetadata: List<ExportSnapshotDto>,
+    val trialWorkoutsUsed: Int? = null
 )
 
 @Serializable

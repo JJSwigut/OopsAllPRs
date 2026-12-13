@@ -10,14 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
@@ -36,7 +35,6 @@ import com.jjswigut.oopsallprs.ui.designsystem.FoundationTextAction
 import com.jjswigut.oopsallprs.ui.profile.ProfileFullAccessStatus
 import com.jjswigut.oopsallprs.ui.profile.FullAccessPurchaseOptions
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkoutHomeFlow(
     state: WorkoutHomeState,
@@ -57,156 +55,31 @@ fun WorkoutHomeFlow(
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         val hasActiveSession = state.activeSession != null
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(top = FitTheme.spacing.xl, bottom = FitTheme.spacing.xl),
-            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-                FoundationText("Train", style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
-                FoundationMutedText(
-                    when {
-                        hasActiveSession -> "A workout is already in progress"
-                        state.templates.isEmpty() && state.latestCompletedWorkout == null -> "Start your first workout"
-                        state.templates.isEmpty() -> "Start fresh or repeat your last workout"
-                        else -> "Start fresh or use a saved template"
-                    }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = FitTheme.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
+            ) {
+                WorkoutHomeContent(
+                    state = state,
+                    hasActiveSession = hasActiveSession,
+                    onStartRoutine = onStartRoutine,
+                    onCreateRoutine = onCreateRoutine,
+                    onEditRoutine = onEditRoutine,
+                    onRequestDeleteTemplate = onRequestDeleteTemplate,
+                    onCancelDeleteTemplate = onCancelDeleteTemplate,
+                    onConfirmDeleteTemplate = onConfirmDeleteTemplate
                 )
             }
             if (!hasActiveSession) {
-                val lastWorkout = state.latestCompletedWorkout
-                val startLabel = if (state.templates.isEmpty() && lastWorkout == null) {
-                    "Start workout"
-                } else {
-                    "Start empty workout"
-                }
-                val primaryLabel = if (lastWorkout == null) startLabel else "Repeat last workout"
-                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-                    FitStartButton(
-                        text = primaryLabel,
-                        onClick = {
-                            if (lastWorkout == null) onStartEmpty() else onRepeatWorkout(lastWorkout.workoutId)
-                        },
-                        modifier = Modifier.fillMaxWidth().foundationTouchTarget(primaryLabel)
-                    )
-                    if (lastWorkout != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
-                        ) {
-                            BasicText(
-                                text = lastWorkout.title,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = FitTheme.type.caption.copy(color = FitTheme.colors.onSurfaceMuted)
-                            )
-                            FoundationMutedText(lastWorkout.dateLabel)
-                        }
-                    } else if (state.showsTrialIntro) {
-                        FoundationMutedText(
-                            "$FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts · One-time unlock · No subscription"
-                        )
-                    }
-                }
-                if (lastWorkout != null) {
-                    FitButton(
-                        text = startLabel,
-                        onClick = onStartEmpty,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = FitButtonStyle.Secondary
-                    )
-                }
-            }
-            if (state.templates.isNotEmpty()) {
-                FitCard(glow = FitTheme.glow.none) {
-                    Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FoundationText("Templates", modifier = Modifier.weight(1f), style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                            FoundationTextAction("New", onClick = onCreateRoutine)
-                        }
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
-                        ) {
-                            items(state.templates, key = { it.templateId.value }) { template ->
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = FitTheme.size.touchMin),
-                                    verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
-                                ) {
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
-                                    ) {
-                                        FoundationText(template.name, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                                        FoundationMutedText(
-                                            "${template.exerciseCount.countLabel("exercise")} • " +
-                                                template.setTargetCount.countLabel("planned set", "planned sets")
-                                        )
-                                    }
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
-                                        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
-                                    ) {
-                                        if (!hasActiveSession) {
-                                            FoundationTextAction("Start", onClick = { onStartRoutine(template.templateId) })
-                                        }
-                                        FoundationTextAction("Edit", onClick = { onEditRoutine(template.templateId) })
-                                        FoundationTextAction("Delete", onClick = { onRequestDeleteTemplate(template.templateId) })
-                                    }
-                                }
-                            }
-                        }
-                        state.pendingDeleteTemplate?.let { template ->
-                            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
-                                FoundationText("Delete template?", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                                FoundationMutedText(template.name)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    FitButton(
-                                        text = "Cancel",
-                                        onClick = onCancelDeleteTemplate,
-                                        modifier = Modifier.weight(1f),
-                                        style = FitButtonStyle.Secondary
-                                    )
-                                    FitButton(
-                                        text = "Delete",
-                                        onClick = onConfirmDeleteTemplate,
-                                        modifier = Modifier.weight(1f),
-                                        style = FitButtonStyle.Primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                if (!hasActiveSession) {
-                    FitButton(
-                        text = "Create routine",
-                        onClick = onCreateRoutine,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = FitButtonStyle.Secondary
-                    )
-                }
-            }
-            state.errorMessage?.let { message ->
-                FoundationText(
-                    text = message,
-                    style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)
+                WorkoutHomeActionDock(
+                    state = state,
+                    onStartEmpty = onStartEmpty,
+                    onRepeatWorkout = onRepeatWorkout
                 )
             }
         }
@@ -217,6 +90,225 @@ fun WorkoutHomeFlow(
                 onRestorePurchases = onRestorePurchases,
                 onRetryStoreOffer = onRetryStoreOffer,
                 onDismiss = onDismissFullAccessPaywall
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkoutHomeContent(
+    state: WorkoutHomeState,
+    hasActiveSession: Boolean,
+    onStartRoutine: (FoundationId) -> Unit,
+    onCreateRoutine: () -> Unit,
+    onEditRoutine: (FoundationId) -> Unit,
+    onRequestDeleteTemplate: (FoundationId) -> Unit,
+    onCancelDeleteTemplate: () -> Unit,
+    onConfirmDeleteTemplate: () -> Unit
+) {
+    when {
+        hasActiveSession -> FitCard(glow = FitTheme.glow.none) {
+            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                FoundationText("Workout in progress", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                FoundationMutedText("Resume from the active workout banner.")
+            }
+        }
+        state.templates.isEmpty() && state.latestCompletedWorkout == null -> {
+            FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                    FoundationText("Start with one set", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                    FoundationMutedText("Start a workout, add an exercise, then tap Log set.")
+                    if (state.showsTrialIntro) {
+                        FoundationMutedText(
+                            "$FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT free workouts · One-time unlock · No subscription"
+                        )
+                    }
+                }
+            }
+        }
+        state.templates.isEmpty() && state.latestCompletedWorkout != null -> {
+            RecentWorkoutSummary(state.latestCompletedWorkout)
+        }
+    }
+
+    if (state.templates.isNotEmpty()) {
+        WorkoutRoutineList(
+            state = state,
+            hasActiveSession = hasActiveSession,
+            onStartRoutine = onStartRoutine,
+            onCreateRoutine = onCreateRoutine,
+            onEditRoutine = onEditRoutine,
+            onRequestDeleteTemplate = onRequestDeleteTemplate,
+            onCancelDeleteTemplate = onCancelDeleteTemplate,
+            onConfirmDeleteTemplate = onConfirmDeleteTemplate
+        )
+    } else if (!hasActiveSession) {
+        FitButton(
+            text = "Create routine",
+            onClick = onCreateRoutine,
+            modifier = Modifier.fillMaxWidth(),
+            style = FitButtonStyle.Secondary
+        )
+    }
+
+    state.errorMessage?.let { message ->
+        FoundationText(
+            text = message,
+            style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)
+        )
+    }
+}
+
+@Composable
+private fun RecentWorkoutSummary(workout: RecentWorkout) {
+    FitCard(glow = FitTheme.glow.none) {
+        Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+            FoundationText("Last session", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+            FoundationMutedText(
+                "${workout.exercises.size.countLabel("exercise")} • " +
+                    workout.loggedSetCount.countLabel("logged set", "logged sets")
+            )
+            workout.exercises.take(3).forEach { exercise ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FoundationText(
+                        text = exercise.name,
+                        modifier = Modifier.weight(1f),
+                        style = FitTheme.type.body.copy(color = FitTheme.colors.onSurface)
+                    )
+                    FoundationMutedText(exercise.loggedSetCount.countLabel("set", "sets"))
+                }
+            }
+            if (workout.exercises.size > 3) {
+                FoundationMutedText("+${workout.exercises.size - 3} more")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WorkoutRoutineList(
+    state: WorkoutHomeState,
+    hasActiveSession: Boolean,
+    onStartRoutine: (FoundationId) -> Unit,
+    onCreateRoutine: () -> Unit,
+    onEditRoutine: (FoundationId) -> Unit,
+    onRequestDeleteTemplate: (FoundationId) -> Unit,
+    onCancelDeleteTemplate: () -> Unit,
+    onConfirmDeleteTemplate: () -> Unit
+) {
+    FitCard(glow = FitTheme.glow.none) {
+        Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FoundationText("Your routines", modifier = Modifier.weight(1f), style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                FoundationTextAction("New", onClick = onCreateRoutine)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+                state.templates.forEach { template ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+                    ) {
+                        FoundationText(template.name, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                        FoundationMutedText(
+                            "${template.exerciseCount.countLabel("exercise")} • " +
+                                template.setTargetCount.countLabel("planned set", "planned sets")
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+                        ) {
+                            if (!hasActiveSession) {
+                                FoundationTextAction("Start", onClick = { onStartRoutine(template.templateId) })
+                            }
+                            FoundationTextAction("Edit", onClick = { onEditRoutine(template.templateId) })
+                            FoundationTextAction("Delete", onClick = { onRequestDeleteTemplate(template.templateId) })
+                        }
+                    }
+                }
+            }
+            state.pendingDeleteTemplate?.let { template ->
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+                    FoundationText("Delete template?", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                    FoundationMutedText(template.name)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FitButton(
+                            text = "Cancel",
+                            onClick = onCancelDeleteTemplate,
+                            modifier = Modifier.weight(1f),
+                            style = FitButtonStyle.Secondary
+                        )
+                        FitButton(
+                            text = "Delete",
+                            onClick = onConfirmDeleteTemplate,
+                            modifier = Modifier.weight(1f),
+                            style = FitButtonStyle.Primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutHomeActionDock(
+    state: WorkoutHomeState,
+    onStartEmpty: () -> Unit,
+    onRepeatWorkout: (FoundationId) -> Unit
+) {
+    val lastWorkout = state.latestCompletedWorkout
+    val startLabel = if (lastWorkout == null) "Start workout" else "Start empty workout"
+    val repeatLabel = if (LocalDensity.current.fontScale >= 1.3f) "Repeat workout" else "Repeat last workout"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = FitTheme.spacing.sm, bottom = FitTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+    ) {
+        if (lastWorkout != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+            ) {
+                BasicText(
+                    text = lastWorkout.title,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = FitTheme.type.caption.copy(color = FitTheme.colors.onSurfaceMuted)
+                )
+                FoundationMutedText(lastWorkout.dateLabel)
+            }
+            FitStartButton(
+                text = repeatLabel,
+                onClick = { onRepeatWorkout(lastWorkout.workoutId) },
+                modifier = Modifier.fillMaxWidth().foundationTouchTarget("Repeat last workout")
+            )
+            FitButton(
+                text = startLabel,
+                onClick = onStartEmpty,
+                modifier = Modifier.fillMaxWidth(),
+                style = FitButtonStyle.Secondary
+            )
+        } else {
+            FitStartButton(
+                text = startLabel,
+                onClick = onStartEmpty,
+                modifier = Modifier.fillMaxWidth().foundationTouchTarget(startLabel)
             )
         }
     }

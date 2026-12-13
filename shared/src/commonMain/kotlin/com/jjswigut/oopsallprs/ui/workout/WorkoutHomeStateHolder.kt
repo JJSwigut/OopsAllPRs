@@ -23,7 +23,14 @@ private const val WORKOUT_LIMIT_REACHED_MESSAGE = "You've used your free workout
 data class RecentWorkout(
     val workoutId: FoundationId,
     val title: String,
-    val dateLabel: String
+    val dateLabel: String,
+    val exercises: List<RecentWorkoutExercise> = emptyList(),
+    val loggedSetCount: Int = exercises.sumOf { it.loggedSetCount }
+)
+
+data class RecentWorkoutExercise(
+    val name: String,
+    val loggedSetCount: Int
 )
 
 data class WorkoutHomeState(
@@ -56,7 +63,17 @@ class WorkoutHomeStateHolder(
             templates = routines?.listRoutinesByRecentUse().orEmpty().map { it.toTemplateListItem() },
             pendingDeleteTemplate = null,
             latestCompletedWorkout = lifecycle.latestCompletedWorkout()?.let { workout ->
-                RecentWorkout(workout.id, workout.historyWorkoutTitle(), workout.finishedAt.historyDateLabel())
+                RecentWorkout(
+                    workoutId = workout.id,
+                    title = workout.historyWorkoutTitle(),
+                    dateLabel = workout.finishedAt.historyDateLabel(),
+                    exercises = workout.exercises
+                        .sortedBy { it.position.value }
+                        .mapNotNull { exercise ->
+                            val setCount = exercise.loggedSets.count { it.isLogged }
+                            RecentWorkoutExercise(exercise.displayNameSnapshot, setCount).takeIf { setCount > 0 }
+                        }
+                )
             },
             fullAccess = accessState,
             isFullAccessPaywallVisible = if (accessState.canStartWorkout()) {

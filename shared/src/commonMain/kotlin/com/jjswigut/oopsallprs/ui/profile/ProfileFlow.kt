@@ -156,6 +156,9 @@ fun ProfileFlow(
                     FoundationMutedText(plan.backupSummary.displayCounts())
                 }
                 FoundationMutedText("Restoring replaces workout data and settings on this device. Choose where to save a safety backup before continuing.")
+                if (!state.fullAccessStatus.hasFullAccess) {
+                    FoundationMutedText("Restored workouts count toward the free trial. Restoring won’t reset it.")
+                }
                 if (plan.requiresActiveWorkoutWarning) {
                     FoundationMutedText(
                         if (plan.backupSummary.hasActiveWorkout) "The active workout will be replaced."
