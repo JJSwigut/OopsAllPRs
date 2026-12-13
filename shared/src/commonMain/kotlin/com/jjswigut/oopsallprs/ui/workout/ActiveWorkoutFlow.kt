@@ -17,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +101,10 @@ fun ActiveWorkoutFlow(
     voiceControl: (@Composable () -> Unit)? = null
 ) {
     val hasRunningTimedDraft = state.workout?.exerciseBlocks.orEmpty().any { it.draft.isTimerRunning }
+    val currentVoiceControl = rememberUpdatedState(voiceControl)
+    val movableVoiceControl = remember(state.workout?.workoutId) {
+        movableContentOf { currentVoiceControl.value?.invoke() }
+    }
     val shouldTick = state.workout?.isTimerStarted == true ||
         state.workout?.activeRest != null ||
         hasRunningTimedDraft
@@ -201,10 +207,10 @@ fun ActiveWorkoutFlow(
         }
 
         state.workout?.let { workout ->
-            if (state.editDraft == null) voiceControl?.invoke()
             ActiveWorkoutBottomBar(
                 state = state,
                 workout = workout,
+                voiceControl = voiceControl?.let { movableVoiceControl },
                 onAddExercise = onAddExercise,
                 onLogSet = onLogSet,
                 onDraftRepsChange = onDraftRepsChange,
@@ -660,6 +666,7 @@ private fun ExerciseBlockState.groupSummary(): String? {
 private fun ActiveWorkoutBottomBar(
     state: ActiveWorkoutState,
     workout: ActiveWorkoutView,
+    voiceControl: (@Composable () -> Unit)?,
     onAddExercise: () -> Unit,
     onLogSet: (FoundationId) -> Unit,
     onDraftRepsChange: (FoundationId, Int?) -> Unit,
@@ -826,12 +833,7 @@ private fun ActiveWorkoutBottomBar(
                     style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
                 )
                 FoundationMutedText("Choose an exercise to keep logging.")
-                FitButton(
-                    text = "Add exercise",
-                    onClick = onAddExercise,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
-                )
+                PrimaryActionWithVoice("Add exercise", onAddExercise, voiceControl)
                 if (canFinishWorkout) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -863,12 +865,7 @@ private fun ActiveWorkoutBottomBar(
             }
 
             if (workout.exerciseBlocks.isEmpty()) {
-                FitButton(
-                    text = "Add exercise",
-                    onClick = onAddExercise,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
-                )
+                PrimaryActionWithVoice("Add exercise", onAddExercise, voiceControl)
                 FitButton(
                     text = "Discard workout",
                     onClick = onRequestDiscard,
@@ -924,6 +921,7 @@ private fun ActiveWorkoutBottomBar(
                         onFocusExercise(block.exerciseInstanceId)
                         onLogSet(block.exerciseInstanceId)
                     },
+                    voiceControl = voiceControl,
                     weightStepAmount = weightStepAmount,
                     weightUnit = weightUnit,
                     loadCalculatorKind = block.loadCalculatorKind,

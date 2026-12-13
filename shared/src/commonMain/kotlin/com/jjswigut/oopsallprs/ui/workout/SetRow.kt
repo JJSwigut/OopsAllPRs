@@ -1,6 +1,7 @@
 package com.jjswigut.oopsallprs.ui.workout
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,8 @@ import com.jjswigut.oopsallprs.domain.model.MeasureKind
 import com.jjswigut.oopsallprs.domain.model.WeightKg
 import com.jjswigut.oopsallprs.domain.model.WeightUnit
 import com.jjswigut.oopsallprs.ds.theme.FitTheme
+import com.jjswigut.oopsallprs.ds.component.FitButton
+import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationTextAction
@@ -38,6 +41,7 @@ fun SetRow(
     onOpenLoadCalculator: (() -> Unit)? = null,
     actionLabel: String = "Log set",
     pendingLabel: String = "Logging...",
+    voiceControl: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     CompactSetInput(
@@ -57,8 +61,45 @@ fun SetRow(
         onOpenLoadCalculator = onOpenLoadCalculator,
         actionLabel = actionLabel,
         pendingLabel = pendingLabel,
+        voiceControl = voiceControl,
         modifier = modifier
     )
+}
+
+@Composable
+internal fun PrimaryActionWithVoice(
+    label: String,
+    onAction: () -> Unit,
+    voiceControl: (@Composable () -> Unit)?,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    if (voiceControl == null) {
+        FitButton(
+            text = label,
+            onClick = onAction,
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            style = FitButtonStyle.Primary
+        )
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FitButton(
+                text = label,
+                onClick = onAction,
+                modifier = Modifier.weight(7f),
+                enabled = enabled,
+                style = FitButtonStyle.Primary
+            )
+            Box(modifier = Modifier.weight(3f), contentAlignment = Alignment.Center) {
+                voiceControl()
+            }
+        }
+    }
 }
 
 @Composable

@@ -7,11 +7,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -33,8 +39,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.background
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.MeasureKind
 import com.jjswigut.oopsallprs.domain.model.MeasureSpec
@@ -203,15 +217,62 @@ internal fun WorkoutVoiceControl(
             receipt = null
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().heightIn(min = FitTheme.size.controlHeight),
+        contentAlignment = Alignment.Center
     ) {
-        FitIconButton(::listen, "Log set by voice", enabled = task?.isActive != true) {
-            WorkoutMicIcon()
+        val fontScale = LocalDensity.current.fontScale
+        val showLabel = maxWidth >= 78.dp * fontScale
+        FitIconButton(
+            onClick = ::listen,
+            contentDescription = "Log set by voice",
+            modifier = Modifier.fillMaxWidth().heightIn(min = FitTheme.size.controlHeight),
+            enabled = task?.isActive != true
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+            ) {
+                WorkoutMicIcon()
+                if (showLabel) {
+                    FoundationText(
+                        "Voice",
+                        style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                    )
+                }
+            }
         }
-        FoundationMutedText(receipt ?: "Voice log", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        receipt?.let { message ->
+            val density = LocalDensity.current
+            val topInsetPx = WindowInsets.safeDrawing.getTop(density) +
+                with(density) { FitTheme.spacing.sm.roundToPx() }
+            val receiptPositionProvider = remember(topInsetPx) {
+                object : PopupPositionProvider {
+                    override fun calculatePosition(
+                        anchorBounds: IntRect,
+                        windowSize: IntSize,
+                        layoutDirection: LayoutDirection,
+                        popupContentSize: IntSize
+                    ): IntOffset = IntOffset(
+                        x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0),
+                        y = topInsetPx.coerceAtMost((windowSize.height - popupContentSize.height).coerceAtLeast(0))
+                    )
+                }
+            }
+            Popup(
+                popupPositionProvider = receiptPositionProvider,
+                properties = PopupProperties(focusable = false)
+            ) {
+                FoundationMutedText(
+                    message,
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .background(FitTheme.colors.surface, FitTheme.shapes.pillShape)
+                        .padding(horizontal = FitTheme.spacing.md, vertical = FitTheme.spacing.xs)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+        }
     }
 
     if (stage != null || result != null) {
