@@ -9,18 +9,19 @@ on:
       - 'shared/src/**'
       - 'design-system/src/**'
       - 'androidApp/src/**'
-      - 'iosApp/iosApp/**'
+      - 'iosApp/**'
+      - 'tools/ios_storekit_smoke.sh'
+      - 'tools/verify_ios_storekit_fixture.sh'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: workout-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   workout:
+    concurrency:
+      group: workout-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: true
     strategy:
       fail-fast: false
       matrix:

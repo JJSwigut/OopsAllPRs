@@ -15,11 +15,12 @@ chmod +x "$maestro"
 
 case "$RUNNER_OS" in
   Linux)
+    export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
     app_id=com.jjswigut.oopsallprs.android.debug
     voice_message='.*unavailable.*'
     ./gradlew --no-daemon :androidApp:assembleDebug :shared:assembleDebugAndroidTest
     image='system-images;android-35;default;x86_64'
-    sdkmanager "$image" "emulator" >/dev/null
+    sdkmanager --install "$image" "emulator"
     echo no | avdmanager create avd --name workout --package "$image"
     export ANDROID_SERIAL=emulator-5554
     device="$ANDROID_SERIAL"
@@ -48,9 +49,14 @@ print(next(d["udid"] for runtime in sorted(devices, reverse=True)
 esac
 
 cd build/workout-smoke
+# Still run the native data or purchase checks if a UI assertion fails.
+ui_status=0
 "$maestro" --device "$device" test -e APP_ID="$app_id" -e VOICE_MESSAGE="$voice_message" \
-  --debug-output "$PWD" "$root/.maestro/workout.yaml"
+  --debug-output "$PWD" "$root/.maestro/workout.yaml" || ui_status=$?
+cd "$root"
 if [[ "$RUNNER_OS" == Linux ]]; then
-  cd "$root"
   ./gradlew --no-daemon :shared:connectedDebugAndroidTest
+else
+  IOS_STOREKIT_DESTINATION="platform=iOS Simulator,id=$device" tools/ios_storekit_smoke.sh
 fi
+exit "$ui_status"
