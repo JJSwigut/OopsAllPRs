@@ -1,0 +1,34 @@
+# The CI runner installs a fresh debug app with a seeded workout history.
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Repeat last workout"
+    timeout: 60000
+- tapOn: "Repeat last workout"
+- assertVisible: "Log set"
+- assertVisible: "Log set by voice"
+- assertNotVisible: "Undo last set"
+- takeScreenshot: before
+- tapOn: "Log set by voice"
+- assertVisible: "Voice log"
+- assertVisible: "${VOICE_MESSAGE}"
+- takeScreenshot: voice
+- tapOn: "Close"
+- assertNotVisible: "Undo last set"
+- tapOn: "Log set"
+- assertVisible: "Undo last set"
+- assertVisible: "Rest"
+- assertVisible: "Log set by voice"
+- takeScreenshot: rest
+- tapOn: "Log set by voice"
+- assertVisible: "Voice log"
+- tapOn: "Close"
+- assertVisible: "Undo last set"
+- tapOn: "Edit"
+- assertVisible: "Save changes"
+- assertNotVisible: "Log set by voice"
+- takeScreenshot: editing
+- tapOn: "Cancel edit"
+- assertVisible: "Log set by voice"
+- assertVisible: "Undo last set"

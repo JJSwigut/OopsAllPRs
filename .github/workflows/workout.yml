@@ -1,0 +1,51 @@
+name: Workout interactions
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/workout.yml'
+      - '.maestro/**'
+      - 'tools/workout_smoke.sh'
+      - 'shared/src/**'
+      - 'design-system/src/**'
+      - 'androidApp/src/**'
+      - 'iosApp/iosApp/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workout-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workout:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable emulator acceleration on the hosted Linux VM
+        if: runner.os == 'Linux'
+        run: sudo setfacl -m u:"$USER":rw /dev/kvm
+      - name: Verify manual and voice controls
+        run: tools/workout_smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workout-${{ runner.os }}
+          path: |
+            build/workout-smoke/
+            shared/build/reports/androidTests/connected/
+          retention-days: 7
