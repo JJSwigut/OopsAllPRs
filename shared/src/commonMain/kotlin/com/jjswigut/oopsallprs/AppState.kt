@@ -12,7 +12,6 @@ import com.jjswigut.oopsallprs.data.repository.SqlSetLedgerRepository
 import com.jjswigut.oopsallprs.data.repository.SqlWorkoutRepository
 import com.jjswigut.oopsallprs.db.WorkoutDatabase
 import com.jjswigut.oopsallprs.dev.DeveloperSeedStateHolder
-import com.jjswigut.oopsallprs.dev.DeveloperSeedOutcome
 import com.jjswigut.oopsallprs.dev.DeveloperSeedUseCase
 import com.jjswigut.oopsallprs.domain.model.ActiveSessionState
 import com.jjswigut.oopsallprs.domain.model.FinishWorkoutOutcome
@@ -73,9 +72,9 @@ class AppState(
 
     suspend fun hydrate(now: Instant = Clock.System.now()) {
         exerciseCatalog.ensureSeeded(defaultExerciseSeedCsv())
-        val seedResult = developerSeeds?.loadProgressDemoIfEmpty()
-        if (seedResult?.outcome == DeveloperSeedOutcome.LOADED) {
-            fullAccess.enableDeveloperDemoAccess(now)
+        developerSeeds?.loadProgressDemoIfEmpty {
+            // The synthetic history exceeds the trial limit. SQL checks access on every set.
+            fullAccess.enableDeveloperDemoAccess(now) is FoundationResult.Success
         }
         val restored = workoutLifecycle.restoreActiveSession(now)
         _activeSession.value = restored
