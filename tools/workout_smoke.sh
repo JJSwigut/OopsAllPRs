@@ -18,7 +18,7 @@ case "$RUNNER_OS" in
     export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
     app_id=com.jjswigut.oopsallprs.android.debug
     voice_message='.*unavailable.*'
-    build=(./gradlew --no-daemon :androidApp:assembleDebug :shared:assembleDebugAndroidTest)
+    build=(./gradlew --no-daemon :androidApp:assembleDebug :androidApp:assembleFieldTest :shared:assembleDebugAndroidTest)
     if ! "${build[@]}" 2>&1 | tee "$RUNNER_TEMP/workout-gradle.log"; then
       # Only retry resolution failures, never task failures or test assertions.
       grep -Fq "could not resolve plugin artifact" "$RUNNER_TEMP/workout-gradle.log" || exit 1
@@ -102,6 +102,22 @@ fi
 cd "$root"
 if [[ "$RUNNER_OS" == Linux ]]; then
   ./gradlew --no-daemon :shared:connectedDebugAndroidTest
+  # Open a separate installation without debug history or developer access.
+  field_apk=androidApp/build/outputs/apk/fieldTest/androidApp-fieldTest.apk
+  adb install "$field_apk"
+  adb shell am start -W -n com.jjswigut.oopsallprs.android.fieldtest/com.jjswigut.oopsallprs.MainActivity
+  deadline=$((SECONDS + 60))
+  until adb exec-out uiautomator dump /dev/tty > build/workout-smoke/first-use.xml &&
+    grep -Fq 'text="Start workout"' build/workout-smoke/first-use.xml; do
+    if (( SECONDS > deadline )); then
+      adb exec-out screencap -p > build/workout-smoke/first-use-failure.png
+      echo "Fresh field installation did not offer Start workout" >&2
+      exit 1
+    fi
+    sleep 2
+  done
+  adb exec-out screencap -p > build/workout-smoke/first-use.png
+  cp "$field_apk" build/workout-smoke/Oops-All-PRs-Test.apk
 else
   # The 26.5 StoreKit daemon rejects local SKTestSession purchases (see
   # docs/development/launch-integration-verification-2026-09.md). Keep the UI

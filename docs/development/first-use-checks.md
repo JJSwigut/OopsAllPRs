@@ -4,6 +4,8 @@
 
 Build with `./gradlew :androidApp:assembleFieldTest`. The APK is in `androidApp/build/outputs/apk/fieldTest/androidApp-fieldTest.apk`. It installs as **Oops All PRs Test** with application ID `com.jjswigut.oopsallprs.android.fieldtest`. It is signed with the local debug key, runs without debug tools and has its own app data. It can run beside the ordinary debug and production apps. Keep this build for local usability checks. Store purchases need a separate store test build.
 
+The hosted Linux workout artifact contains a fresh field APK and first-launch screenshot. Each runner uses its own temporary debug signing key. For a new group, use a clean test device or profile. An APK signed with another key cannot update a previous field installation in place.
+
 Use the [offline scorecard](../product-research/first-five.html) in a browser on a second device. Begin each session with a new Test installation showing **Start workout**, with no history or paid access. Use made-up data only. Between participants, clear only the Test app’s synthetic data after recording the observations. Never reset a participant’s personal app.
 
 ## iOS
