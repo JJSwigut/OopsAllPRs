@@ -17,6 +17,8 @@ appId: ${APP_ID}
 - assertVisible: "Log set"
 - assertVisible: "Log set by voice"
 - assertNotVisible: "Undo last set"
+# Before the first set, no routine editing actions should be reachable.
+- assertNotVisible: "Edit"
 - takeScreenshot: before
 - tapOn: "Log set by voice"
 - assertVisible: "Voice log"
@@ -33,9 +35,7 @@ appId: ${APP_ID}
 - assertVisible: "Voice log"
 - tapOn: "Close"
 - assertVisible: "Undo last set"
-- scrollUntilVisible:
-    element: "Edit"
-    direction: DOWN
+- assertVisible: "Edit"
 - tapOn: "Edit"
 - assertVisible: "Save changes"
 - assertNotVisible: "Log set by voice"

@@ -166,7 +166,10 @@ fun AppShell(
         }
 
         val contentPadding = FitTheme.spacing.lg
-        if (shellState.layoutClass.usesBottomBar) {
+        // An opaque workout background alone leaves routine actions available to
+        // accessibility services and allows taps through gaps in the workout.
+        val showDestination = !shellState.isActiveWorkoutPresented
+        if (showDestination && shellState.layoutClass.usesBottomBar) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -204,7 +207,7 @@ fun AppShell(
                     }
                 )
             }
-        } else {
+        } else if (showDestination) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
