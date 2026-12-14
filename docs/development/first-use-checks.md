@@ -15,3 +15,9 @@ Run `tools/ios_simulator_smoke.sh` to create a disposable simulator and check fo
 - Use store test accounts on the intended Android and iOS test channels. Verify the localized one-time price, cancel, purchase once, reopen, restore on a fresh test install with the same account, and revoke the test purchase. Keep personal payment methods and real workouts out of this exercise.
 - With synthetic data on a physical phone, interrupt logging by locking the screen and switching apps. Confirm the workout, rest time, units and set count after returning. Check the primary controls using TalkBack or VoiceOver.
 - Save a manual backup through Files and restore it into an empty test installation. Confirm counts and remaining allowance. The restore replaces local data after a safety copy.
+
+## Hosted workout interaction test
+
+The Workout interactions workflow uses clean hosted VMs and the debug build’s synthetic history. It repeats the latest workout and checks manual logging, the Voice dialog, rest, and editing. Review the before, voice, rest and editing images in the workflow artifacts. Check the relative button sizes and that neither button obscures the inputs. These fixtures exercise the unavailable speech path. Live capture, recognition accuracy and thumb reach still need physical testing.
+
+Keep the five-person study separate. Ask about voice last to avoid giving away the primary action. Do not record participants. Use the optional voice note for reach and accidental taps.

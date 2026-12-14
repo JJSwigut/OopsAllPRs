@@ -28,6 +28,7 @@
 <div class="task" data-task="finish"><div class="task-num">03</div><div><h3>Finish, then reopen</h3><p class="prompt">“Finish this workout. Then leave it and open it again.”</p></div><select class="outcome" data-field="finishOutcome" aria-label="Finish and reopen outcome"><option value="">Outcome…</option><option>Complete unaided</option><option>Complete with help</option><option>Abandoned</option><option>Blocked by defect</option></select><div class="note"><label class="sr" for="finishNote">Finish observation</label><input class="field" id="finishNote" data-field="finishNote" placeholder="Did both sets remain, with no duplicates or loss?" maxlength="180"></div></div>
 <div class="task" data-task="progress"><div class="task-num">04</div><div><h3>Understand progress</h3><p class="prompt">“What does this screen tell you about the workout and your progress?”</p></div><select class="outcome" data-field="progressOutcome" aria-label="Progress comprehension outcome"><option value="">Outcome…</option><option>Understood unaided</option><option>Understood with help</option><option>Misunderstood</option><option>Not shown / blocked</option></select><div class="note"><label class="sr" for="progressNote">Progress observation</label><input class="field" id="progressNote" data-field="progressNote" placeholder="What did they say the evidence does and does not show?" maxlength="180"></div></div>
 <div class="task" data-task="price"><div class="task-num">05</div><div><h3>Price and ownership</h3><p class="prompt">“What, if anything, would you expect to pay for or share to use this app? What makes you think that?”</p></div><select class="outcome" data-field="priceOutcome" aria-label="Price and ownership comprehension"><option value="">Outcome…</option><option>Explained expectations</option><option>Unclear</option><option>Prefer not to answer</option></select><div class="note"><label class="sr" for="priceNote">Price and ownership observation</label><input class="field" id="priceNote" data-field="priceNote" placeholder="Capture their expectation in their words. Do not pitch or correct" maxlength="180"></div></div>
+<div class="task" data-task="voice"><div class="task-num">06</div><div><h3>Find voice entry</h3><p class="prompt">“Start another workout. Without tapping, point to where you’d log a set by speaking. Where would you tap to log it by hand?”</p><p>Ask last, so the first tasks stay unprompted. Keep the microphone off. Note any accidental taps from the earlier tasks.</p></div><select class="outcome" data-field="voiceOutcome" aria-label="Voice and manual control recognition"><option value="">Outcome…</option><option>Found both unaided</option><option>Needed help</option><option>Accidental set</option><option>Could not find controls</option><option>Skipped</option></select><div class="note"><label class="sr" for="voiceNote">Voice entry observation</label><input class="field" id="voiceNote" data-field="voiceNote" placeholder="First tap, thumb reach, or accidental action" maxlength="180"></div></div>
 <div class="guard stop"><strong>Stop immediately if the participant asks to stop.</strong> Also stop the task on any data loss, duplicate, or unexpected history change. Record the step and visible result, then preserve the fixture for investigation. A defect is a product finding, never a participant failure.</div>
 </section>
 <section class="card"><h2 class="section-title">Decision guide · provisional for five</h2><div class="live-metrics" aria-live="polite"><div class="live-metric"><strong id="unaided-count">0 / 5</strong><span>First logs completed unaided</span></div><div class="live-metric"><strong id="median-time">—</strong><span>Median timed first log</span></div><div class="live-metric"><strong id="timed-count">Timed sample: 0</strong><span>Unaided first logs with nonzero time</span></div></div><div class="thresholds"><div class="threshold"><strong>First log</strong><span>4/5 unaided. Median active time ≤ 30 seconds is aspirational, not a pass gate.</span></div><div class="threshold"><strong>Repeat + reopen</strong><span>Both sets are present once each. No loss, duplicate, or unintended change.</span></div><div class="threshold"><strong>Progress + price</strong><span>Note what they infer and expect. Treat this small cohort as directional only.</span></div><div class="threshold"><strong>Integrity escalation</strong><span>Any data-integrity failure pauses wider testing until reproduced and fixed.</span></div></div><details><summary>Close with these neutral questions</summary><ol class="debrief"><li>“What felt clear?”</li><li>“Where did you expect something different to happen?”</li><li>“What would you change first?”</li><li>“What would make you trust what the app saves?”</li></ol></details><p class="smallprint">The 30-second target is aspirational. Report individual times and requested help. A five-person convenience sample cannot establish market demand, retention, or revenue.</p></section>
@@ -42,7 +43,7 @@
   const blankParticipant = () => ({
     experience: '', context: '', logOutcome: '', logNote: '',
     repeatOutcome: '', repeatNote: '', finishOutcome: '', finishNote: '',
-    progressOutcome: '', progressNote: '', priceOutcome: '', priceNote: '', elapsed: 0
+    progressOutcome: '', progressNote: '', priceOutcome: '', priceNote: '', voiceOutcome: '', voiceNote: '', elapsed: 0
   });
   const blankData = () => Object.fromEntries(ids.map(id => [id, blankParticipant()]));
   const $ = selector => document.querySelector(selector);
@@ -173,7 +174,7 @@
       'Participant', 'Tracker experience', 'Build/device context', 'First log outcome', 'First log note',
       'Repeat outcome', 'Repeat note', 'Finish/reopen outcome', 'Finish/reopen note',
       'Progress outcome', 'Progress note', 'Price/ownership outcome', 'Price/ownership note',
-      'First log active time (seconds)'
+      'First log active time (seconds)', 'Voice entry outcome', 'Voice entry note'
     ];
     const rows = [headers, ...ids.map(id => {
       const person = data[id];
@@ -181,7 +182,7 @@
       return [
         id, person.experience, person.context, person.logOutcome, person.logNote,
         person.repeatOutcome, person.repeatNote, person.finishOutcome, person.finishNote,
-        person.progressOutcome, person.progressNote, person.priceOutcome, person.priceNote, timeSeconds
+        person.progressOutcome, person.progressNote, person.priceOutcome, person.priceNote, timeSeconds, person.voiceOutcome, person.voiceNote
       ];
     })];
     const csv = '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
