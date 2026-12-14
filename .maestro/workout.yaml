@@ -3,6 +3,13 @@ appId: ${APP_ID}
 ---
 - launchApp:
     stopApp: false
+# A cold AOSP launcher can stall during boot. Keep application ANRs fatal.
+- runFlow:
+    when:
+      platform: Android
+      visible: "Quickstep isn't responding"
+    commands:
+      - tapOn: "Close app"
 - extendedWaitUntil:
     visible: ".*Repeat last workout.*"
     timeout: 60000

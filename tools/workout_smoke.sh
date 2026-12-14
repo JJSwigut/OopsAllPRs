@@ -50,6 +50,11 @@ case "$RUNNER_OS" in
       sleep 2
     done
     adb shell input keyevent 82
+    # Let the launcher finish initializing before exercising the app.
+    adb shell am wait-for-broadcast-idle
+    adb shell settings put global window_animation_scale 0
+    adb shell settings put global transition_animation_scale 0
+    adb shell settings put global animator_duration_scale 0
     adb install androidApp/build/outputs/apk/debug/androidApp-debug.apk
     adb shell am start -W -n "$app_id/com.jjswigut.oopsallprs.MainActivity"
     sleep 5
@@ -98,6 +103,17 @@ cd "$root"
 if [[ "$RUNNER_OS" == Linux ]]; then
   ./gradlew --no-daemon :shared:connectedDebugAndroidTest
 else
-  IOS_STOREKIT_DESTINATION="platform=iOS Simulator,id=$device" tools/ios_storekit_smoke.sh
+  # The 26.5 StoreKit daemon rejects local SKTestSession purchases (see
+  # docs/development/launch-integration-verification-2026-09.md). Keep the UI
+  # on the latest runtime and run the same purchase assertions on a clean phone.
+  xcrun simctl shutdown "$device"
+  store_device=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+print(next(d["udid"] for runtime in sorted(devices, reverse=True)
+           if runtime.endswith("iOS-26-2")
+           for d in devices[runtime] if d["name"] == "iPhone 17"))')
+  xcrun simctl bootstatus "$store_device" -b
+  IOS_STOREKIT_DESTINATION="platform=iOS Simulator,id=$store_device" tools/ios_storekit_smoke.sh
 fi
 exit "$ui_status"
