@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,8 @@ import com.jjswigut.oopsallprs.ui.common.formatRestDurationSeconds
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationText
 import com.jjswigut.oopsallprs.ui.navigation.PaletteMode
+
+private const val BACKUP_FILE_PRIVACY = "Anyone with access to the file can read it."
 
 @Composable
 fun ProfileFlow(
@@ -73,8 +76,12 @@ fun ProfileFlow(
     onPrivacyPolicy: () -> Unit,
     developerSeedState: DeveloperSeedState? = null,
     onDeveloperSeedSelected: (DeveloperSeedScenario) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSaveBackupFile: () -> Unit = {},
+    onConfirmManualRestore: () -> Unit = {},
+    onCancelManualRestore: () -> Unit = {}
 ) {
+    var showBackupMessageInExport by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
@@ -105,11 +112,24 @@ fun ProfileFlow(
             onBackupNow = onBackupNow,
             onSyncNow = onSyncNow,
             onRestoreFromFile = onRestoreFromFile,
+            onSaveBackupFile = {
+                showBackupMessageInExport = false
+                onSaveBackupFile()
+            },
+            saveMessage = state.backupFileMessage.takeUnless { showBackupMessageInExport },
             onKeepLocalBackup = onKeepLocalBackup,
             onRestoreBackupConflict = onRestoreBackupConflict,
             onCancelBackupConflict = onCancelBackupConflict
         )
-        ExportCard(state, onExportRequested)
+        ExportCard(
+            state = state,
+            onExportRequested = onExportRequested,
+            onSaveBackupFile = {
+                showBackupMessageInExport = true
+                onSaveBackupFile()
+            },
+            saveMessage = state.backupFileMessage.takeIf { showBackupMessageInExport }
+        )
         developerSeedState?.let { seedState ->
             DeveloperSeedCard(seedState, onDeveloperSeedSelected)
         }
@@ -122,6 +142,43 @@ fun ProfileFlow(
         PrivacyCard(onPrivacyPolicy)
     }
 
+    state.manualRestorePlan?.let { plan ->
+        FitDialog(
+            onDismissRequest = onCancelManualRestore,
+            modifier = Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+                SectionLabel("Replace data from backup?")
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                    SectionLabel("On this device")
+                    FoundationMutedText(plan.localSummary.displayCounts())
+                    SectionLabel("In the backup file")
+                    FoundationMutedText(plan.backupSummary.displayCounts())
+                }
+                FoundationMutedText("Restoring replaces workout data and settings on this device. Choose where to save a safety backup before continuing.")
+                if (!state.fullAccessStatus.hasFullAccess) {
+                    FoundationMutedText("Restored workouts count toward the free trial. Restoring won’t reset it.")
+                }
+                if (plan.requiresActiveWorkoutWarning) {
+                    FoundationMutedText(
+                        if (plan.backupSummary.hasActiveWorkout) "The active workout will be replaced."
+                        else "The active workout will be removed."
+                    )
+                }
+                if (state.backupStatus.isLinked) {
+                    FoundationMutedText("Restore will disconnect the linked backup file.")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+                ) {
+                    FitButton("Cancel", onCancelManualRestore, Modifier.weight(1f), style = FitButtonStyle.Secondary)
+                    FitButton("Continue", onConfirmManualRestore, Modifier.weight(1f), style = FitButtonStyle.Primary)
+                }
+            }
+        }
+    }
+
     if (state.isUnlockDialogVisible && !state.fullAccessStatus.hasFullAccess) {
         FitDialog(
             onDismissRequest = onDismissUnlock,
@@ -129,7 +186,6 @@ fun ProfileFlow(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
                 SectionLabel("Lifetime Unlock")
-                FoundationMutedText(FULL_ACCESS_BENEFITS_SUMMARY)
                 FullAccessPurchaseOptions(
                     state.fullAccessStatus,
                     onPurchaseLifetimeUnlock,
@@ -210,7 +266,6 @@ private fun FullAccessCard(
     FitCard(glow = FitTheme.glow.none) {
         Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
             SectionLabel(if (access.hasFullAccess) "Full Access" else "Lifetime Unlock")
-            StatusRow("Status", access.statusLabel)
             FoundationMutedText(access.detailLabel)
             if (!access.hasFullAccess) {
                 FullAccessPurchaseOptions(
@@ -234,6 +289,8 @@ private fun BackupCard(
     onBackupNow: () -> Unit,
     onSyncNow: () -> Unit,
     onRestoreFromFile: () -> Unit,
+    onSaveBackupFile: () -> Unit,
+    saveMessage: String?,
     onKeepLocalBackup: () -> Unit,
     onRestoreBackupConflict: () -> Unit,
     onCancelBackupConflict: () -> Unit
@@ -241,12 +298,23 @@ private fun BackupCard(
     FitCard(glow = FitTheme.glow.none) {
         Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
             SectionLabel("Backup")
+            FoundationMutedText(BACKUP_FILE_PRIVACY)
+            FitButton(
+                text = "Save backup file",
+                onClick = onSaveBackupFile,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.isBackupBusy,
+                style = FitButtonStyle.Secondary
+            )
+            RestoreAction(onRestoreFromFile, state.isBackupBusy)
+            saveMessage?.let { FoundationMutedText(it) }
+            SectionLabel("Linked backup")
             if (!state.backupStatus.isLinked) {
                 StatusRow("This phone", "Saved locally")
                 StatusRow("Backup", "Not set up")
-                FoundationMutedText("Keep a copy of your workouts in a file you choose, like Drive or local storage.")
+                FoundationMutedText("Lifetime Unlock keeps a backup file up to date in a location you choose.")
                 FitButton(
-                    text = if (state.isBackupBusy) "Working" else "Set up backup",
+                    text = if (state.isBackupBusy) "Working" else "Set up linked backup",
                     onClick = onStartBackupSetup,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !state.isBackupBusy,
@@ -285,7 +353,6 @@ private fun BackupCard(
                     )
                 }
             }
-            RestoreAction(onRestoreFromFile, state.isBackupBusy)
             if (state.backupStatus.hasConflict) {
                 state.backupStatus.conflictSummary?.let { FoundationMutedText(it) }
                 Row(
@@ -643,7 +710,9 @@ private fun WeightStepDialog(
 @Composable
 private fun ExportCard(
     state: ProfileState,
-    onExportRequested: (ExportType) -> Unit
+    onExportRequested: (ExportType) -> Unit,
+    onSaveBackupFile: () -> Unit,
+    saveMessage: String?
 ) {
     var isPickerVisible by remember { mutableStateOf(false) }
     FitCard(glow = FitTheme.glow.none) {
@@ -657,6 +726,7 @@ private fun ExportCard(
                 enabled = !state.isExporting,
                 style = FitButtonStyle.Secondary
             )
+            saveMessage?.let { FoundationMutedText(it) }
             state.lastExport?.let { result ->
                 FoundationMutedText(
                     "${result.type.displayName()} export: ${result.rowCount} rows, ${result.weightUnit.abbreviation()}"
@@ -672,10 +742,26 @@ private fun ExportCard(
         }
     }
     if (isPickerVisible) {
-        FitDialog(onDismissRequest = { isPickerVisible = false }) {
+        FitDialog(
+            onDismissRequest = { isPickerVisible = false },
+            modifier = Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
                 SectionLabel("Export data")
-                FoundationMutedText("Choose the data you want to save. You can export another file afterward.")
+                FoundationMutedText("Save your full training data and settings in a JSON file you can restore from Profile.")
+                FoundationMutedText(BACKUP_FILE_PRIVACY)
+                FitButton(
+                    text = "Export all data (JSON)",
+                    onClick = {
+                        isPickerVisible = false
+                        onSaveBackupFile()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.isBackupBusy && !state.isExporting,
+                    style = FitButtonStyle.Primary
+                )
+                SectionLabel("CSV for spreadsheets")
+                FoundationMutedText("Export one category per file.")
                 ExportButton("Workouts", state.isExporting) {
                     isPickerVisible = false
                     onExportRequested(ExportType.WORKOUTS)

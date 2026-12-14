@@ -1,5 +1,6 @@
 package com.jjswigut.oopsallprs.data.backup
 
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.LoggingConfiguration
 import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationSource
 import com.jjswigut.oopsallprs.domain.model.WeightUnit
@@ -8,6 +9,9 @@ internal object BackupPackageValidator {
     fun validate(pkg: BackupPackage) {
         require(pkg.formatVersion in BACKUP_FORMAT_VERSION_V1..BACKUP_FORMAT_VERSION) {
             "Backup format version is invalid"
+        }
+        require(pkg.trialWorkoutsUsed == null || pkg.trialWorkoutsUsed in 0..FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT) {
+            "Backup trial workout count is invalid"
         }
         require(pkg.deviceId.isNotBlank()) { "Backup is missing device metadata" }
         require(pkg.lastLocalRevision.isNotBlank()) { "Backup is missing revision metadata" }

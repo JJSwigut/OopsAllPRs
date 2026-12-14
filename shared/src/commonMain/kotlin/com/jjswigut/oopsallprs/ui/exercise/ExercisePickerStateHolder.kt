@@ -16,6 +16,7 @@ data class ExercisePickerState(
     val isOpen: Boolean = false,
     val query: String = "",
     val recentResults: List<ExercisePickerResultRow> = emptyList(),
+    val suggestedResults: List<ExercisePickerResultRow> = emptyList(),
     val results: List<ExercisePickerResultRow> = emptyList(),
     val customDraft: CustomExerciseDraft = CustomExerciseDraft(),
     val isCreatingCustom: Boolean = false,
@@ -31,15 +32,27 @@ class ExercisePickerStateHolder(
     val state: StateFlow<ExercisePickerState> = _state
 
     suspend fun open(activeWorkoutId: FoundationId) {
-        val recentRows = catalog.recentResults().map { it.toPickerRow() }
+        val recentRows = catalog.recentResults()
+            .filter { it.archivedAt == null }
+            .map { it.toPickerRow() }
         val recentIds = recentRows.map { it.exerciseCatalogId }.toSet()
-        val rows = catalog.defaultResults()
+        val allRows = catalog.defaultResults().filter { it.archivedAt == null }
+        val suggestedRows = if (recentRows.isEmpty()) {
+            val byCanonicalName = allRows.associateBy { it.canonicalName }
+            COMMON_FIRST_WORKOUT_EXERCISES.mapNotNull(byCanonicalName::get)
+                .distinctBy { it.id }
+                .map { it.toPickerRow() }
+        } else {
+            emptyList()
+        }
+        val rows = allRows
             .filterNot { it.id in recentIds }
             .map { it.toPickerRow() }
         _state.value = ExercisePickerState(
             activeWorkoutId = activeWorkoutId,
             isOpen = true,
             recentResults = recentRows,
+            suggestedResults = suggestedRows,
             results = rows
         )
     }
@@ -57,6 +70,7 @@ class ExercisePickerStateHolder(
             activeWorkoutId = activeWorkoutId,
             query = query,
             recentResults = emptyList(),
+            suggestedResults = emptyList(),
             results = rows,
             isCreatingCustom = false,
             errorMessage = null
@@ -139,5 +153,15 @@ class ExercisePickerStateHolder(
                 foundationSuccess(result.value)
             }
         }
+    }
+
+    private companion object {
+        val COMMON_FIRST_WORKOUT_EXERCISES = listOf(
+            "bench press",
+            "back squat",
+            "deadlift",
+            "plank",
+            "pull-up"
+        )
     }
 }

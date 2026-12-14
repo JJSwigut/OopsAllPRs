@@ -174,6 +174,7 @@ class SqlBackupRepository(
                 restoreRoutines(validated)
                 restoreActiveWorkout(validated)
                 restoreCompletedWorkouts(validated)
+                store.reconcileRestoredCompletionCount(validated.completedWorkouts.size, validated.trialWorkoutsUsed)
                 restoreSession(validated)
                 restoreUx(validated)
                 restoreProgress(validated)

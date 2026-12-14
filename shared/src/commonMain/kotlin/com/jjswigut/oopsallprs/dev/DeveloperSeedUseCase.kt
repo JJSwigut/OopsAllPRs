@@ -74,7 +74,7 @@ class DeveloperSeedUseCase(
             loaded("Loaded ${plans.size} demo workouts and $records PR records")
         }
 
-    suspend fun loadProgressDemoIfEmpty(): DeveloperSeedResult {
+    suspend fun loadProgressDemoIfEmpty(prepareAccess: suspend () -> Boolean): DeveloperSeedResult {
         val hasUserHistory = workouts.completedWorkouts().isNotEmpty() ||
             workoutLifecycle.currentActiveWorkout() != null ||
             routines.listRoutines().isNotEmpty() ||
@@ -84,6 +84,12 @@ class DeveloperSeedUseCase(
                 DeveloperSeedScenario.PROGRESS,
                 DeveloperSeedOutcome.SKIPPED,
                 "Debug history was not loaded because the database contains user data"
+            )
+        } else if (!prepareAccess()) {
+            DeveloperSeedResult(
+                DeveloperSeedScenario.PROGRESS,
+                DeveloperSeedOutcome.FAILED,
+                "Could not prepare access for the debug history"
             )
         } else {
             loadProgressDemo()

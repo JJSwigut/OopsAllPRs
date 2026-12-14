@@ -48,6 +48,14 @@ android {
             applicationIdSuffix = ".debug"
             manifestPlaceholders["appLabel"] = "Oops All PRs Debug"
         }
+        // Isolate usability sessions from both personal data and the seeded debug app.
+        create("fieldTest") {
+            applicationIdSuffix = ".fieldtest"
+            manifestPlaceholders["appLabel"] = "Oops All PRs Test"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += "debug"
+        }
         release {
             manifestPlaceholders["appLabel"] = "Oops All PRs"
             isMinifyEnabled = true

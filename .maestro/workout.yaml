@@ -1,0 +1,53 @@
+# The CI runner installs a fresh debug app with a seeded workout history.
+appId: ${APP_ID}
+---
+- launchApp:
+    stopApp: false
+# A cold AOSP launcher can stall during boot. Keep application ANRs fatal.
+- runFlow:
+    when:
+      platform: Android
+      visible: "Quickstep isn't responding"
+    commands:
+      - tapOn: "Close app"
+- extendedWaitUntil:
+    visible: ".*Repeat last workout.*"
+    timeout: 60000
+- tapOn: ".*Repeat last workout.*"
+- extendedWaitUntil:
+    visible: "Log set"
+    timeout: 45000
+- assertVisible: "Log set by voice"
+- assertNotVisible: "Undo last set"
+# Before the first set, no routine editing actions should be reachable.
+- assertNotVisible: "Edit"
+- takeScreenshot: before
+- tapOn: "Log set by voice"
+- extendedWaitUntil:
+    visible: "Voice log"
+    timeout: 45000
+- assertVisible: "${VOICE_MESSAGE}"
+- takeScreenshot: voice
+- tapOn: "Close"
+- assertNotVisible: "Undo last set"
+- tapOn: "Log set"
+- extendedWaitUntil:
+    visible: "Undo last set"
+    timeout: 45000
+- assertVisible: "Rest"
+- assertVisible: "Log set by voice"
+- takeScreenshot: rest
+- tapOn: "Log set by voice"
+- assertVisible: "Voice log"
+- tapOn: "Close"
+- assertVisible: "Undo last set"
+- assertVisible: "Edit"
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible: "Save changes"
+    timeout: 45000
+- assertNotVisible: "Log set by voice"
+- takeScreenshot: editing
+- tapOn: "Cancel edit"
+- assertVisible: "Log set by voice"
+- assertVisible: "Undo last set"

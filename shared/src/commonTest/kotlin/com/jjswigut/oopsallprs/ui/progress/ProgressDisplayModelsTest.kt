@@ -20,7 +20,7 @@ class ProgressDisplayModelsTest {
 
         val row = record.toProgressPrRow("Bench Press", WeightUnit.POUNDS)
 
-        assertEquals("220.5 lb x 5", row.valueLabel)
+        assertEquals("220.46 lb x 5", row.valueLabel)
         assertEquals("5 reps", row.detailLabel)
         assertEquals(record.achievedAt.shortDateLabel(), row.achievedDateLabel)
         assertEquals(WeightKg(100.0), record.weight)

@@ -1,6 +1,4 @@
-Turn every workout into a clear shot at your next personal record.
-
-Oops All PRs is a fast, focused strength-training logger built around the numbers that matter while you train. See previous values, log sets with fewer taps, and know when you beat a record.
+See what you lifted last time. Repeat your last workout, adjust the weight or reps and log your next set. Follow your progress from your first session to your next personal record.
 
 • Log weighted, bodyweight, timed, and assisted exercises
 • Build reusable workout routines
@@ -11,6 +9,8 @@ Oops All PRs is a fast, focused strength-training logger built around the number
 • Back up your training to a file you choose
 • Export workouts, routines, exercises, and PRs
 
-No account is required. Your workout data stays on your device unless you choose to export or back it up.
+No app account is required. Oops All PRs saves your workouts on your device. Depending on your settings, Android may also include them in cloud backups or transfer them to a new phone.
 
-Complete up to 10 workouts free. A one-time Lifetime Unlock removes the workout limit. No subscription.
+Complete up to 10 workouts free. After that, you can still view your history, export your data and save or restore a backup file for free. Restoring a backup does not reset your trial.
+
+A one-time Lifetime Unlock gives you unlimited workout logging and linked backup sync. No subscription.

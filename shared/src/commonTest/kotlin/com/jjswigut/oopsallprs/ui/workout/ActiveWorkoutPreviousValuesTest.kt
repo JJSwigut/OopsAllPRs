@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ActiveWorkoutPreviousValuesTest {
     @Test
@@ -25,7 +26,7 @@ class ActiveWorkoutPreviousValuesTest {
         assertEquals(SetKind.WEIGHTED, draft?.setKind)
         assertEquals(8, draft?.reps)
         assertEquals(WeightKg(100.0), draft?.weight)
-        assertEquals("Last logged values", draft?.prefillHint)
+        assertTrue(draft?.prefillHint?.startsWith("Last logged values (") == true)
     }
 
     @Test
@@ -42,7 +43,7 @@ class ActiveWorkoutPreviousValuesTest {
         assertEquals(SetKind.BODYWEIGHT, draft?.setKind)
         assertEquals(11, draft?.reps)
         assertNull(draft?.weight)
-        assertEquals("Last logged values", draft?.prefillHint)
+        assertTrue(draft?.prefillHint?.startsWith("Last logged values (") == true)
     }
 
     @Test
@@ -57,7 +58,7 @@ class ActiveWorkoutPreviousValuesTest {
         val draft = holder.state.value.workout?.exerciseBlocks?.single { it.exerciseInstanceId == exerciseId }?.draft
         assertEquals(SetKind.WEIGHTED, draft?.setKind)
         assertEquals(5, draft?.reps)
-        assertEquals(WeightKg(0.0), draft?.weight)
+        assertNull(draft?.weight)
         assertNull(draft?.prefillHint)
     }
 

@@ -59,7 +59,7 @@ fun nextDisplayWeight(current: WeightKg?, delta: Double, unit: WeightUnit): Weig
 }
 
 fun formatDisplayWeight(weight: WeightKg?, unit: WeightUnit): String =
-    weight?.displayValue(unit)?.formatCompact().orEmpty()
+    weight?.displayValue(unit)?.let { (round(it * 100.0) / 100.0).toString().removeSuffix(".0") }.orEmpty()
 
 fun weightUnitLabel(unit: WeightUnit): String =
     when (unit) {
@@ -172,6 +172,7 @@ fun CompactSetInput(
     onOpenLoadCalculator: (() -> Unit)? = null,
     actionLabel: String = "Log set",
     pendingLabel: String = "Logging...",
+    voiceControl: (@Composable () -> Unit)? = null,
     showTimerControl: Boolean = true,
     modifier: Modifier = Modifier
 ) {
@@ -263,16 +264,15 @@ fun CompactSetInput(
         (draft.inputError ?: draft.inlineError)?.let { error ->
             FoundationText(text = error, style = FitTheme.type.caption.copy(color = FitTheme.colors.danger))
         }
-        FitButton(
-            text = when {
+        PrimaryActionWithVoice(
+            label = when {
                 draft.isPending -> pendingLabel
                 draft.inlineError != null -> "Retry"
                 else -> actionLabel
             },
-            onClick = onLog,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !draft.isPending,
-            style = FitButtonStyle.Primary
+            onAction = onLog,
+            voiceControl = voiceControl,
+            enabled = !draft.isPending
         )
         val measureKinds = draft.loggingConfiguration.measures.map { it.kind }
         if (measureKinds == listOf(MeasureKind.REPETITIONS) && draft.loggingConfiguration.observedEffort == null) {

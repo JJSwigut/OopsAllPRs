@@ -63,7 +63,7 @@ class FullAccessUseCasesTest {
 
         assertTrue(access.checkGate(FullAccessGate.WORKOUT_START).allowed)
         assertTrue(access.checkGate(FullAccessGate.EXPORT).allowed)
-        assertTrue(access.checkGate(FullAccessGate.RESTORE_BACKUP).allowed)
+        assertTrue(access.checkGate(FullAccessGate.RESTORE_LINKED_BACKUP).allowed)
     }
 
     @Test
@@ -75,7 +75,7 @@ class FullAccessUseCasesTest {
         assertFalse(access.checkGate(FullAccessGate.BACKUP_LINK).allowed)
         assertFalse(access.checkGate(FullAccessGate.BACKUP_NOW).allowed)
         assertFalse(access.checkGate(FullAccessGate.SYNC_NOW).allowed)
-        assertFalse(access.checkGate(FullAccessGate.RESTORE_BACKUP).allowed)
+        assertFalse(access.checkGate(FullAccessGate.RESTORE_LINKED_BACKUP).allowed)
     }
 
     @Test
