@@ -31,7 +31,10 @@ xcodebuild test "${test_options[@]}" \
 
 xcodebuild test "${test_options[@]}" \
   -only-testing:OopsAllPRsStoreKitTests/FullAccessStoreKitTests \
-  -resultBundlePath "$result_bundle"
+  -resultBundlePath "$result_bundle" || {
+    xcrun xcresulttool get test-results summary --path "$result_bundle" >&2 || true
+    exit 1
+  }
 
 summary="$(xcrun xcresulttool get test-results summary --path "$result_bundle")"
 if ! printf '%s\n' "$summary" | grep -q '"result" : "Passed"'; then

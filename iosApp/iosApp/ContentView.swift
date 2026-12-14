@@ -27,7 +27,14 @@ struct SharedAppView: UIViewControllerRepresentable {
         #endif
         let container = UIViewController()
         let billingAdapter: FullAccessBillingAdapter?
-        if #available(iOS 15.0, *) {
+        // Local StoreKit tests own their SKTestSession. Do not open the sandbox first.
+        #if DEBUG
+        let isolateStore = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil ||
+            ProcessInfo.processInfo.arguments.contains("-offlineWorkoutDemo")
+        #else
+        let isolateStore = false
+        #endif
+        if #available(iOS 15.0, *), !isolateStore {
             billingAdapter = StoreKitFullAccessBillingAdapter()
         } else {
             billingAdapter = nil

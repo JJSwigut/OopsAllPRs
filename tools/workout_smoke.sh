@@ -18,7 +18,13 @@ case "$RUNNER_OS" in
     export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
     app_id=com.jjswigut.oopsallprs.android.debug
     voice_message='.*unavailable.*'
-    ./gradlew --no-daemon :androidApp:assembleDebug :shared:assembleDebugAndroidTest
+    build=(./gradlew --no-daemon :androidApp:assembleDebug :shared:assembleDebugAndroidTest)
+    if ! "${build[@]}" 2>&1 | tee "$RUNNER_TEMP/workout-gradle.log"; then
+      # Only retry resolution failures, never task failures or test assertions.
+      grep -Fq "could not resolve plugin artifact" "$RUNNER_TEMP/workout-gradle.log" || exit 1
+      sleep 10
+      "${build[@]}"
+    fi
     image='system-images;android-35;default;x86_64'
     sdkmanager --install "$image" "emulator"
     # New SDK tools can default to a different user directory than the emulator.
@@ -63,7 +69,7 @@ print(next(d["udid"] for runtime in sorted(devices, reverse=True)
       -derivedDataPath "$RUNNER_TEMP/workout-build" CODE_SIGNING_ALLOWED=NO
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$RUNNER_TEMP/workout-build/Build/Products/Debug-iphonesimulator/OopsAllPRs.app"
-    xcrun simctl launch "$device" "$app_id"
+    xcrun simctl launch "$device" "$app_id" -offlineWorkoutDemo
     sleep 8
     xcrun simctl io "$device" screenshot build/workout-smoke/launch.png
     ;;
