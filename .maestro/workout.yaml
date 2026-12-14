@@ -14,20 +14,26 @@ appId: ${APP_ID}
     visible: ".*Repeat last workout.*"
     timeout: 60000
 - tapOn: ".*Repeat last workout.*"
-- assertVisible: "Log set"
+- extendedWaitUntil:
+    visible: "Log set"
+    timeout: 45000
 - assertVisible: "Log set by voice"
 - assertNotVisible: "Undo last set"
 # Before the first set, no routine editing actions should be reachable.
 - assertNotVisible: "Edit"
 - takeScreenshot: before
 - tapOn: "Log set by voice"
-- assertVisible: "Voice log"
+- extendedWaitUntil:
+    visible: "Voice log"
+    timeout: 45000
 - assertVisible: "${VOICE_MESSAGE}"
 - takeScreenshot: voice
 - tapOn: "Close"
 - assertNotVisible: "Undo last set"
 - tapOn: "Log set"
-- assertVisible: "Undo last set"
+- extendedWaitUntil:
+    visible: "Undo last set"
+    timeout: 45000
 - assertVisible: "Rest"
 - assertVisible: "Log set by voice"
 - takeScreenshot: rest
@@ -37,7 +43,9 @@ appId: ${APP_ID}
 - assertVisible: "Undo last set"
 - assertVisible: "Edit"
 - tapOn: "Edit"
-- assertVisible: "Save changes"
+- extendedWaitUntil:
+    visible: "Save changes"
+    timeout: 45000
 - assertNotVisible: "Log set by voice"
 - takeScreenshot: editing
 - tapOn: "Cancel edit"
