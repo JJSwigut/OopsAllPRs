@@ -21,14 +21,33 @@ case "$RUNNER_OS" in
     ./gradlew --no-daemon :androidApp:assembleDebug :shared:assembleDebugAndroidTest
     image='system-images;android-35;default;x86_64'
     sdkmanager --install "$image" "emulator"
-    echo no | avdmanager create avd --name workout --package "$image"
+    # New SDK tools can default to a different user directory than the emulator.
+    export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+    mkdir -p "$ANDROID_AVD_HOME"
+    avdmanager create avd --name workout --device pixel_6 --package "$image" --path "$ANDROID_AVD_HOME/workout.avd" <<<no
+    test -s "$ANDROID_AVD_HOME/workout.avd/config.ini"
+    if [[ ! -s "$ANDROID_AVD_HOME/workout.ini" ]]; then
+      printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/workout.avd" > "$ANDROID_AVD_HOME/workout.ini"
+    fi
+    emulator -list-avds | grep -Fx workout
     export ANDROID_SERIAL=emulator-5554
     device="$ANDROID_SERIAL"
     "$ANDROID_HOME/emulator/emulator" -avd workout -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >build/workout-smoke/emulator.log 2>&1 &
+    emulator_pid=$!
     trap 'adb emu kill || true' EXIT
-    timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+    deadline=$((SECONDS + 240))
+    until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
+      if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS > deadline )); then
+        tail -60 build/workout-smoke/emulator.log
+        exit 1
+      fi
+      sleep 2
+    done
     adb shell input keyevent 82
     adb install androidApp/build/outputs/apk/debug/androidApp-debug.apk
+    adb shell am start -W -n "$app_id/com.jjswigut.oopsallprs.MainActivity"
+    sleep 5
+    adb exec-out screencap -p > build/workout-smoke/launch.png
     ;;
   macOS)
     app_id=com.jjswigut.oopsallprs.ios.debug
@@ -44,6 +63,9 @@ print(next(d["udid"] for runtime in sorted(devices, reverse=True)
       -derivedDataPath "$RUNNER_TEMP/workout-build" CODE_SIGNING_ALLOWED=NO
     xcrun simctl bootstatus "$device" -b
     xcrun simctl install "$device" "$RUNNER_TEMP/workout-build/Build/Products/Debug-iphonesimulator/OopsAllPRs.app"
+    xcrun simctl launch "$device" "$app_id"
+    sleep 8
+    xcrun simctl io "$device" screenshot build/workout-smoke/launch.png
     ;;
   *) exit 2 ;;
 esac
@@ -53,6 +75,19 @@ cd build/workout-smoke
 ui_status=0
 "$maestro" --device "$device" test -e APP_ID="$app_id" -e VOICE_MESSAGE="$voice_message" \
   --debug-output "$PWD" "$root/.maestro/workout.yaml" || ui_status=$?
+# Maestro nests failure screenshots under .maestro, which artifact uploads skip.
+# Copy only screenshots and the command report, never raw driver logs.
+if [[ -d .maestro ]]; then
+  find .maestro -type f \( -name '*.png' -o -name 'commands-*.json' \) -exec cp {} . \;
+fi
+if (( ui_status != 0 )); then
+  if [[ "$RUNNER_OS" == Linux ]]; then
+    adb exec-out screencap -p > failure.png || true
+    adb exec-out uiautomator dump /dev/tty > hierarchy.xml || true
+  else
+    xcrun simctl io "$device" screenshot failure.png || true
+  fi
+fi
 cd "$root"
 if [[ "$RUNNER_OS" == Linux ]]; then
   ./gradlew --no-daemon :shared:connectedDebugAndroidTest
