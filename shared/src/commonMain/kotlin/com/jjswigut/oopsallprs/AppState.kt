@@ -95,8 +95,10 @@ class AppState(
         workoutHome.hydrate()
         // Route through the regular active-workout and trial checks. The saved
         // routine stays available if starting it requires an unlock.
-        if (workoutHome.launchTemplate(saved.value.id) is FoundationResult.Success) {
-            hydrate()
+        val started = workoutHome.launchTemplate(saved.value.id)
+        if (started is FoundationResult.Success) {
+            activeWorkout.hydrate(started.value.id)
+            refreshActiveSession()
             navigation.presentActiveWorkout()
         }
     }

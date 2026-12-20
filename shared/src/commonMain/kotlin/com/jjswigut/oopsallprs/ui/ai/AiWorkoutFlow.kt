@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,7 @@ internal fun AiWorkoutFlow(
     onClose: () -> Unit,
 ) {
     var prompt by remember { mutableStateOf<String?>(null) }
+    var inputRevision by remember { mutableStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var response by remember { mutableStateOf("") }
@@ -55,6 +57,8 @@ internal fun AiWorkoutFlow(
 
     fun acceptResponse(value: String) {
         if (value.length > AiWorkoutFiles.MAX_BYTES || value.encodeToByteArray().size > AiWorkoutFiles.MAX_BYTES) {
+            response = ""
+            inputRevision++
             error = "Response is too large. The limit is 128 KiB."
             return
         }
@@ -64,6 +68,7 @@ internal fun AiWorkoutFlow(
 
     fun runAction(action: suspend () -> Unit) {
         if (busy) return
+        focus.clearFocus()
         busy = true
         error = null
         notice = null
@@ -108,8 +113,8 @@ internal fun AiWorkoutFlow(
         FoundationText("AI workout", style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
         when {
             importing -> {
-                FoundationText("Review AI response")
-                FoundationMutedText("Paste the response or choose a returned file. Review it here before creating an editable workout draft.")
+                FoundationText("Bring back your workout")
+                FoundationMutedText("Choose workout.json or paste the JSON from your AI. You can edit the workout before saving.")
                 if (files != null) {
                     FitButton(
                         text = "Choose file",
@@ -120,14 +125,16 @@ internal fun AiWorkoutFlow(
                     )
                 }
                 FoundationText("AI response")
-                FitTextField(
-                    value = response,
-                    onValueChange = { acceptResponse(it) },
-                    placeholder = "Paste AI response",
-                    singleLine = false,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 240.dp)
-                        .testTag("ai-workout-response"),
-                )
+                key(inputRevision) {
+                    FitTextField(
+                        value = response,
+                        onValueChange = { acceptResponse(it) },
+                        placeholder = "Paste AI response",
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 240.dp)
+                            .testTag("ai-workout-response"),
+                    )
+                }
                 FitButton(
                     text = if (busy) "Working…" else "Review workout",
                     onClick = {
@@ -141,7 +148,7 @@ internal fun AiWorkoutFlow(
             prompt != null -> {
                 val currentPrompt = prompt.orEmpty()
                 FoundationText("Share your prompt")
-                FoundationMutedText("The prompt includes up to 90 days of training history. Copy or share it with your preferred AI, then bring its response back here.")
+                FoundationMutedText("Send this file to your AI. Add a goal like “30 minutes with dumbbells” in the same message. Your AI will return workout.json or text you can paste.")
                 FitButton(
                     text = "Copy prompt",
                     onClick = {
@@ -181,16 +188,23 @@ internal fun AiWorkoutFlow(
                 if (expanded) {
                     FitCard(glow = FitTheme.glow.none) {
                         Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                            SelectionContainer { FoundationText(currentPrompt) }
+                            // Bound each text layout even for a long training history.
+                            SelectionContainer {
+                                Column {
+                                    remember(currentPrompt) { currentPrompt.chunked(3000) }.forEach {
+                                        FoundationText(it)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             else -> {
                 FoundationText("Prepare your prompt")
-                FoundationMutedText("Create one workout using your training history from the past 90 days. Review the prompt before sharing it with your preferred AI.")
+                FoundationMutedText("Get one workout from an AI you already use. Take the file to your AI, then bring its response back here.")
                 FitCard(glow = FitTheme.glow.none) {
-                    FoundationMutedText("The prompt may include exercise names, sets, reps, weights and training dates. Your chosen AI service will handle anything you share.")
+                    FoundationMutedText("You choose what to share. The file includes up to 90 days of training dates, exercises, sets and weights. Your AI service can read what you send.")
                 }
                 FitButton(
                     text = if (busy) "Preparing…" else "Prepare prompt",
@@ -198,7 +212,7 @@ internal fun AiWorkoutFlow(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FoundationMutedText("Already have an AI response? Open it here to review your draft.")
+                FoundationMutedText("Already have a workout from your AI?")
                 FitButton(
                     text = "Enter AI response",
                     onClick = { importing = true; error = null },

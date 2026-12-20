@@ -2,43 +2,50 @@ package com.jjswigut.oopsallprs.platform
 
 import com.jjswigut.oopsallprs.ui.ai.AiWorkoutFiles
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.reinterpret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import platform.Foundation.NSFileHandle
-import platform.Foundation.NSString
-import platform.Foundation.NSTemporaryDirectory
-import platform.Foundation.NSURL
-import platform.Foundation.NSUTF8StringEncoding
-import platform.Foundation.NSUUID
-import platform.Foundation.create
-import platform.Foundation.writeToURL
-import platform.UIKit.UIActivityViewController
-import platform.UIKit.UIDocumentPickerDelegateProtocol
-import platform.UIKit.UIDocumentPickerMode
-import platform.UIKit.UIDocumentPickerViewController
-import platform.UIKit.UIViewController
+import platform.Foundation.*
+import platform.UIKit.*
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 @OptIn(ExperimentalForeignApi::class)
 class IosAiWorkoutFiles(private val presenter: UIViewController?) : AiWorkoutFiles {
     private var activeDelegate: PickerDelegate? = null
 
-    override suspend fun share(markdown: String) = withContext(Dispatchers.Main) {
-        val controller = requireNotNull(presenter) { "iOS share presenter is unavailable" }
-        val url = NSURL.fileURLWithPath(NSTemporaryDirectory() + "workout-prompt-" + NSUUID().UUIDString + ".md")
-        check(NSString.create(string = markdown).writeToURL(
-            url = url, atomically = true, encoding = NSUTF8StringEncoding, error = null
-        )) { "Unable to prepare workout prompt" }
-        val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
-        sheet.popoverPresentationController?.let {
-            it.sourceView = controller.view
-            it.sourceRect = controller.view.bounds
+    override suspend fun share(markdown: String) {
+        val url = withContext(Dispatchers.Default) {
+            val file = NSURL.fileURLWithPath(NSTemporaryDirectory() + "workout-prompt-" + NSUUID().UUIDString + ".md")
+            check(NSString.create(string = markdown).writeToURL(
+                url = file, atomically = true, encoding = NSUTF8StringEncoding, error = null
+            )) { "Unable to prepare workout prompt" }
+            file
         }
-        controller.presentViewController(sheet, animated = true, completion = null)
+        try {
+            withContext(Dispatchers.Main) {
+                val controller = requireNotNull(presenter) { "iOS share presenter is unavailable" }
+                val sheet = UIActivityViewController(activityItems = listOf(url), applicationActivities = null)
+                sheet.completionWithItemsHandler = { _, _, _, _ ->
+                    NSFileManager.defaultManager.removeItemAtURL(url, error = null)
+                }
+                sheet.popoverPresentationController?.let { popover ->
+                    controller.view?.let { view ->
+                        popover.sourceView = view
+                        popover.sourceRect = view.bounds
+                    }
+                }
+                controller.presentViewController(sheet, animated = true, completion = null)
+            }
+        } catch (error: Exception) {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Default) {
+                NSFileManager.defaultManager.removeItemAtURL(url, error = null)
+            }
+            throw error
+        }
     }
 
     override suspend fun pick(): String? = withContext(Dispatchers.Main) {
@@ -46,7 +53,7 @@ class IosAiWorkoutFiles(private val presenter: UIViewController?) : AiWorkoutFil
         check(activeDelegate == null) { "A file picker is already open" }
         val picker = UIDocumentPickerViewController(
             documentTypes = listOf("public.json", "public.plain-text"),
-            inMode = UIDocumentPickerMode.UIDocumentPickerModeOpen
+            inMode = UIDocumentPickerMode.UIDocumentPickerModeImport
         )
         val url = suspendCancellableCoroutine<NSURL?> { continuation ->
             val delegate = PickerDelegate { selected ->
@@ -57,8 +64,10 @@ class IosAiWorkoutFiles(private val presenter: UIViewController?) : AiWorkoutFil
             picker.delegate = delegate
             controller.presentViewController(picker, animated = true, completion = null)
             continuation.invokeOnCancellation {
-                activeDelegate = null
-                picker.dismissViewControllerAnimated(true, completion = null)
+                platform.darwin.dispatch_async(platform.darwin.dispatch_get_main_queue()) {
+                    activeDelegate = null
+                    picker.dismissViewControllerAnimated(true, completion = null)
+                }
             }
         } ?: return@withContext null
         withContext(Dispatchers.Default) {
@@ -66,16 +75,23 @@ class IosAiWorkoutFiles(private val presenter: UIViewController?) : AiWorkoutFil
             require(name.endsWith(".json", true) || name.endsWith(".txt", true)) { "Choose a .json or .txt file" }
             val accessed = url.startAccessingSecurityScopedResource()
             try {
-                val handle = NSFileHandle.fileHandleForReadingFromURL(url, error = null)
-                    ?: error("Cannot open workout file")
+                val stream = NSInputStream.inputStreamWithURL(url) ?: error("Cannot open workout file")
+                stream.open()
                 try {
-                    val data = handle.readDataOfLength((AiWorkoutFiles.MAX_BYTES + 1).toULong())
-                    require(data.length <= AiWorkoutFiles.MAX_BYTES.toULong()) { "Workout file exceeds 128 KiB" }
-                    val bytes = if (data.length == 0uL) byteArrayOf() else
-                        requireNotNull(data.bytes).readBytes(data.length.toInt())
-                    bytes.decodeToString(throwOnInvalidSequence = true)
+                    val buffer = ByteArray(AiWorkoutFiles.MAX_BYTES + 1)
+                    var count = 0
+                    buffer.usePinned { pinned ->
+                        while (count < buffer.size) {
+                            val read = stream.read(pinned.addressOf(count).reinterpret(), (buffer.size - count).toULong())
+                            if (read < 0) error(stream.streamError?.localizedDescription ?: "Cannot read workout file")
+                            if (read == 0L) break
+                            count += read.toInt()
+                        }
+                    }
+                    require(count <= AiWorkoutFiles.MAX_BYTES) { "Workout file exceeds 128 KiB" }
+                    buffer.decodeToString(endIndex = count, throwOnInvalidSequence = true)
                 } finally {
-                    handle.closeFile()
+                    stream.close()
                 }
             } finally {
                 if (accessed) url.stopAccessingSecurityScopedResource()

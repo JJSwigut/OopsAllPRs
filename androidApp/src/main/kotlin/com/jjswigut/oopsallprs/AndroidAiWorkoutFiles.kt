@@ -27,20 +27,29 @@ class AndroidAiWorkoutFiles(private val activity: ComponentActivity) : AiWorkout
         request?.complete(uri)
     }
 
-    override suspend fun share(markdown: String) = withContext(Dispatchers.Main) {
-        val directory = File(activity.cacheDir, "ai-workout")
-        check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare workout file" }
-        val id = UUID.randomUUID().toString()
-        File(directory, "$id.md").writeText(markdown, Charsets.UTF_8)
-        val uri = Uri.Builder().scheme("content")
-            .authority("${activity.packageName}.aiworkoutfiles").appendPath(id).build()
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/markdown"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("Workout prompt", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    override suspend fun share(markdown: String) {
+        val id = withContext(Dispatchers.IO) {
+            val directory = File(activity.cacheDir, "ai-workout")
+            check(directory.isDirectory || directory.mkdirs()) { "Cannot prepare workout file" }
+            val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+            directory.listFiles()?.forEach { file ->
+                if (file.isFile && file.lastModified() < cutoff) file.delete()
+            }
+            val id = UUID.randomUUID().toString()
+            File(directory, "$id.md").writeText(markdown, Charsets.UTF_8)
+            id
         }
-        activity.startActivity(Intent.createChooser(send, "Share workout prompt"))
+        withContext(Dispatchers.Main) {
+            val uri = Uri.Builder().scheme("content")
+                .authority("${activity.packageName}.aiworkoutfiles").appendPath(id).build()
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/markdown"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri("Workout prompt", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(Intent.createChooser(send, "Share workout prompt"))
+        }
     }
 
     override suspend fun pick(): String? = withContext(Dispatchers.Main) {

@@ -51,3 +51,39 @@ appId: ${APP_ID}
 - tapOn: "Cancel edit"
 - assertVisible: "Log set by voice"
 - assertVisible: "Undo last set"
+
+# Leave the disposable repeat session and run a complete AI exchange using a
+# synthetic model response. Never send training data to an external provider.
+- tapOn: "Exercises"
+- tapOn: "Discard workout"
+- assertVisible: "Discard workout[?]"
+- tapOn: "Discard workout"
+- extendedWaitUntil:
+    visible: "Ask AI"
+    timeout: 45000
+- tapOn: "Ask AI"
+- tapOn: "Prepare prompt"
+- extendedWaitUntil:
+    visible: "Copy prompt"
+    timeout: 45000
+- assertVisible: "Share prompt and history"
+- takeScreenshot: ai-prompt
+- tapOn: "Enter AI response"
+- assertVisible: "Choose file"
+- tapOn: "Paste AI response"
+- inputText: '{"version":1,"name":"Gym plan","unit":"lb","exercises":[{"catalogId":"bench press","sets":[{"reps":7,"weight":135}]}]}'
+- hideKeyboard
+- tapOn: "Review workout"
+- extendedWaitUntil:
+    visible: "Save and start workout"
+    timeout: 45000
+- assertVisible: "Bench Press"
+- takeScreenshot: ai-review
+- tapOn: "Save and start workout"
+- extendedWaitUntil:
+    visible: "Log set"
+    timeout: 45000
+- assertVisible: "135"
+- assertVisible: "7"
+- assertNotVisible: "Undo last set"
+- takeScreenshot: ai-start
