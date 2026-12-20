@@ -70,10 +70,23 @@ appId: ${APP_ID}
 - takeScreenshot: ai-prompt
 - tapOn: "Enter AI response"
 - assertVisible: "Choose file"
-- tapOn: "Paste AI response"
-- inputText: '{"version":1,"name":"Gym plan","unit":"lb","exercises":[{"catalogId":"bench press","sets":[{"reps":7,"weight":135}]}]}'
-- hideKeyboard
-- tapOn: "Review workout"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Choose file"
+      - extendedWaitUntil:
+          visible: ".*workout[.]json.*"
+          timeout: 20000
+      - tapOn: ".*workout[.]json.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Paste AI response"
+      - inputText: '{"version":1,"name":"Gym plan","unit":"lb","exercises":[{"catalogId":"bench press","sets":[{"reps":7,"weight":135}]}]}'
+      - hideKeyboard
+      - tapOn: "Review workout"
 - extendedWaitUntil:
     visible: "Save and start workout"
     timeout: 45000
@@ -83,7 +96,12 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: "Log set"
     timeout: 45000
-- assertVisible: "135"
-- assertVisible: "7"
 - assertNotVisible: "Undo last set"
 - takeScreenshot: ai-start
+# Verify what was logged. iOS exposes the editable controls by label.
+- tapOn: "Log set"
+- extendedWaitUntil:
+    visible: ".*7 reps.*135 lb.*"
+    timeout: 45000
+- assertVisible: "Undo last set"
+- takeScreenshot: ai-logged

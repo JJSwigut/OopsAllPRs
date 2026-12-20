@@ -509,11 +509,11 @@ private fun RoutineSetRow(
                         onValueChange = { raw ->
                             val normalized = raw.replace(',', '.')
                             val value = normalized.toDoubleOrNull()
-                            if (normalized.isEmpty() || (value != null && value.isFinite() &&
-                                    value in 0.0..100000.0 && normalized.all { it.isDigit() || it == '.' })) {
-                                input = raw
-                                onWeightChange(value?.let { WeightKg.fromDisplay(it, weightUnit) })
+                            input = raw
+                            val valid = value?.takeIf {
+                                it.isFinite() && it in 0.0..100000.0 && normalized.all { c -> c.isDigit() || c == '.' }
                             }
+                            onWeightChange(valid?.let { WeightKg.fromDisplay(it, weightUnit) })
                         },
                         placeholder = "Target ${weightUnitLabel(weightUnit)}",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

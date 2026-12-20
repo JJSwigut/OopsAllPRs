@@ -413,6 +413,12 @@ class RoutineStateHolder(
                 .flatMap { exercise -> exercise.plannedSets.asSequence() }
                 .mapNotNull { set ->
                     when {
+                        draft.fromAi && set.setKind == SetKind.WEIGHTED && set.targetWeight == null ->
+                            FoundationError.Validation("Enter a valid weight before saving")
+                        draft.fromAi && set.setKind != SetKind.TIMED && set.targetReps == null ->
+                            FoundationError.Validation("Enter the target reps before saving")
+                        draft.fromAi && set.setKind == SetKind.TIMED && set.targetDurationMs == null ->
+                            FoundationError.Validation("Enter the target time before saving")
                         set.targetReps != null && set.targetReps <= 0 -> FoundationError.Validation("Planned reps must be positive")
                         set.targetDurationMs != null && set.targetDurationMs <= 0L -> FoundationError.Validation("Planned time must be positive")
                         set.targetWeight != null && set.targetWeight.value < 0.0 -> FoundationError.Validation("Weights cannot be negative")

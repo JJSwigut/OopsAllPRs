@@ -114,11 +114,18 @@ internal fun AiWorkoutFlow(
         when {
             importing -> {
                 FoundationText("Bring back your workout")
-                FoundationMutedText("Choose workout.json or paste the JSON from your AI. You can edit the workout before saving.")
+                FoundationMutedText("Choose workout.json or paste the JSON from your AI. Nothing is saved until you approve the workout.")
                 if (files != null) {
                     FitButton(
                         text = "Choose file",
-                        onClick = { runAction { files.pick()?.let { acceptResponse(it) } } },
+                        onClick = {
+                            runAction {
+                                val picked = files.pick() ?: return@runAction
+                                response = ""
+                                inputRevision++
+                                onImport(picked)
+                            }
+                        },
                         enabled = !busy,
                         style = FitButtonStyle.Secondary,
                         modifier = Modifier.fillMaxWidth(),
@@ -204,7 +211,7 @@ internal fun AiWorkoutFlow(
                 FoundationText("Prepare your prompt")
                 FoundationMutedText("Get one workout from an AI you already use. Take the file to your AI, then bring its response back here.")
                 FitCard(glow = FitTheme.glow.none) {
-                    FoundationMutedText("You choose what to share. The file includes up to 90 days of training dates, exercises, sets and weights. Your AI service can read what you send.")
+                    FoundationMutedText("Preview up to 90 days of dates, exercises, sets and weights. The file stays on this device until you copy or share it. Your AI service can read what you send.")
                 }
                 FitButton(
                     text = if (busy) "Preparing…" else "Prepare prompt",

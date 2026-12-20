@@ -56,6 +56,10 @@ case "$RUNNER_OS" in
     adb shell settings put global transition_animation_scale 0
     adb shell settings put global animator_duration_scale 0
     adb install androidApp/build/outputs/apk/debug/androidApp-debug.apk
+    # Index a synthetic model response for the system document picker.
+    adb push .maestro/workout.json /sdcard/Download/workout.json
+    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+      -d file:///storage/emulated/0/Download/workout.json
     adb shell am start -W -n "$app_id/com.jjswigut.oopsallprs.MainActivity"
     sleep 5
     adb exec-out screencap -p > build/workout-smoke/launch.png
