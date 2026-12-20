@@ -13,7 +13,9 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: ".*Repeat last workout.*"
     timeout: 60000
-- tapOn: ".*Repeat last workout.*"
+- tapOn:
+    text: ".*Repeat last workout.*"
+    retryTapIfNoChange: true
 - extendedWaitUntil:
     visible: "Log set"
     timeout: 45000
@@ -76,9 +78,19 @@ appId: ${APP_ID}
     commands:
       - tapOn: "Choose file"
       - extendedWaitUntil:
-          visible: ".*workout[.]json.*"
+          visible:
+            id: "android:id/title"
+            text: "^workout[.]json$"
           timeout: 20000
-      - tapOn: ".*workout[.]json.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: ai-file
+      - tapOn:
+          id: "android:id/title"
+          text: "^workout[.]json$"
+          retryTapIfNoChange: true
+      - extendedWaitUntil:
+          notVisible: "^workout[.]json$"
+          timeout: 20000
 - runFlow:
     when:
       platform: iOS
