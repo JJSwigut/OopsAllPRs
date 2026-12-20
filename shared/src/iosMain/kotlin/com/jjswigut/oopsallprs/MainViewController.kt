@@ -5,6 +5,7 @@ import com.jjswigut.oopsallprs.platform.FileExportHandoff
 import com.jjswigut.oopsallprs.platform.BackupDocumentHandoff
 import com.jjswigut.oopsallprs.platform.FullAccessBillingAdapter
 import com.jjswigut.oopsallprs.platform.FullAccessBillingHandoff
+import com.jjswigut.oopsallprs.platform.IosAiWorkoutFiles
 import com.jjswigut.oopsallprs.platform.IosWorkoutVoiceInput
 import com.jjswigut.oopsallprs.platform.IosWorkoutVoicePlatform
 import com.jjswigut.oopsallprs.platform.PlatformDatabaseDriverFactory
@@ -31,6 +32,7 @@ class IosAppViewControllerFactory {
             activeWorkoutOpenRequest = activeWorkoutOpenRequest,
             developerToolsEnabled = developerToolsEnabled,
             workoutVoiceInput = workoutVoicePlatform?.let(::IosWorkoutVoiceInput),
+            aiWorkoutFiles = IosAiWorkoutFiles(context as? UIViewController),
         )
     }
 }

@@ -75,6 +75,12 @@ class RoutineStateHolder(
         _state.value = _state.value.copy(saveDraft = draft.copy(name = name, errorMessage = null))
     }
 
+    internal fun reviewAiWorkout(draft: RoutineEditorDraft) {
+        require(draft.fromAi && draft.routineId == null && draft.sourceCompletedWorkoutId == null)
+        check(_state.value.editorDraft == null) { "Close the current routine before reviewing another." }
+        _state.value = _state.value.copy(editorDraft = draft, errorMessage = null)
+    }
+
     fun beginCreateRoutine() {
         _state.value = _state.value.copy(
             editorDraft = RoutineEditorDraft(),
@@ -294,6 +300,7 @@ class RoutineStateHolder(
     suspend fun saveEditor(now: Instant = Clock.System.now()): FoundationResult<ReusableRoutine> {
         val draft = _state.value.editorDraft
             ?: return foundationFailure(FoundationError.Validation("No routine draft open"))
+        if (draft.isSaving) return foundationFailure(FoundationError.Validation("Already saving this routine"))
         validateEditor(draft)?.let { error ->
             _state.value = _state.value.copy(editorDraft = draft.copy(errorMessage = error.message))
             return foundationFailure(error)

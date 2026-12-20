@@ -45,6 +45,7 @@ import com.jjswigut.oopsallprs.platform.RestAlertScheduler
 import com.jjswigut.oopsallprs.di.createExerciseLoggingComposition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutExchange
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.datetime.Clock
@@ -65,7 +66,8 @@ class AppState(
     val profile: ProfileStateHolder,
     private val fullAccess: FullAccessUseCases,
     val exerciseLoggingConfiguration: ExerciseLoggingConfigurationUseCases? = null,
-    val developerSeeds: DeveloperSeedStateHolder? = null
+    val developerSeeds: DeveloperSeedStateHolder? = null,
+    val aiWorkouts: AiWorkoutExchange? = null
 ) {
     private val _activeSession = MutableStateFlow<ActiveSessionState?>(null)
     val activeSession: StateFlow<ActiveSessionState?> = _activeSession
@@ -83,6 +85,20 @@ class AppState(
         restored?.activeWorkoutId?.let { activeWorkout.hydrate(it) }
         navigation.hydrate(restored, now)
         profile.hydrate()
+    }
+
+    internal suspend fun saveAndStartAiWorkout() {
+        val draft = routines.state.value.editorDraft ?: return
+        if (!draft.fromAi || !draft.canSave) return
+        val saved = routines.saveEditor()
+        if (saved !is FoundationResult.Success) return
+        workoutHome.hydrate()
+        // Route through the regular active-workout and trial checks. The saved
+        // routine stays available if starting it requires an unlock.
+        if (workoutHome.launchTemplate(saved.value.id) is FoundationResult.Success) {
+            hydrate()
+            navigation.presentActiveWorkout()
+        }
     }
 
     suspend fun startEmptyWorkout() {
@@ -279,7 +295,8 @@ class AppState(
                 ),
                 fullAccess = fullAccess,
                 exerciseLoggingConfiguration = exerciseLogging.management,
-                developerSeeds = developerSeeds
+                developerSeeds = developerSeeds,
+                aiWorkouts = AiWorkoutExchange(workouts, exerciseRepo, store)
             )
         }
 

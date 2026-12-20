@@ -56,6 +56,7 @@ fun WorkoutHomeFlow(
     onCancelDeleteTemplate: () -> Unit = {},
     onConfirmDeleteTemplate: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onAskAi: (() -> Unit)? = null,
     onRepeatWorkout: (FoundationId) -> Unit = {}
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -73,7 +74,7 @@ fun WorkoutHomeFlow(
                         ) {
                             FirstRunBrandLockup()
                         }
-                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine)
+                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine, onAskAi)
                     }
                 } else {
                     Column(
@@ -83,7 +84,7 @@ fun WorkoutHomeFlow(
                             .padding(top = FitTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md, Alignment.Bottom)
                     ) {
-                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine)
+                        FirstRunActionGroup(state, onStartEmpty, onCreateRoutine, onAskAi)
                     }
                 }
             } else {
@@ -100,6 +101,7 @@ fun WorkoutHomeFlow(
                         hasActiveSession = hasActiveSession,
                         onStartRoutine = onStartRoutine,
                         onCreateRoutine = onCreateRoutine,
+                        onAskAi = onAskAi,
                         onEditRoutine = onEditRoutine,
                         onRequestDeleteTemplate = onRequestDeleteTemplate,
                         onCancelDeleteTemplate = onCancelDeleteTemplate,
@@ -131,7 +133,8 @@ fun WorkoutHomeFlow(
 private fun FirstRunActionGroup(
     state: WorkoutHomeState,
     onStartEmpty: () -> Unit,
-    onCreateRoutine: () -> Unit
+    onCreateRoutine: () -> Unit,
+    onAskAi: (() -> Unit)?
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = FitTheme.spacing.sm),
@@ -146,6 +149,7 @@ private fun FirstRunActionGroup(
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             FoundationTextAction("Create a routine", onClick = onCreateRoutine)
+            onAskAi?.let { FoundationTextAction("Ask AI", onClick = it) }
         }
         state.errorMessage?.let { message ->
             FoundationText(
@@ -186,6 +190,7 @@ private fun WorkoutHomeContent(
     hasActiveSession: Boolean,
     onStartRoutine: (FoundationId) -> Unit,
     onCreateRoutine: () -> Unit,
+    onAskAi: (() -> Unit)?,
     onEditRoutine: (FoundationId) -> Unit,
     onRequestDeleteTemplate: (FoundationId) -> Unit,
     onCancelDeleteTemplate: () -> Unit,
@@ -209,6 +214,7 @@ private fun WorkoutHomeContent(
             hasActiveSession = hasActiveSession,
             onStartRoutine = onStartRoutine,
             onCreateRoutine = onCreateRoutine,
+            onAskAi = onAskAi,
             onEditRoutine = onEditRoutine,
             onRequestDeleteTemplate = onRequestDeleteTemplate,
             onCancelDeleteTemplate = onCancelDeleteTemplate,
@@ -217,6 +223,7 @@ private fun WorkoutHomeContent(
     } else if (!hasActiveSession) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             FoundationTextAction("Create a routine", onClick = onCreateRoutine)
+            onAskAi?.let { FoundationTextAction("Ask AI", onClick = it) }
         }
     }
 
@@ -280,6 +287,7 @@ private fun WorkoutRoutineList(
     hasActiveSession: Boolean,
     onStartRoutine: (FoundationId) -> Unit,
     onCreateRoutine: () -> Unit,
+    onAskAi: (() -> Unit)?,
     onEditRoutine: (FoundationId) -> Unit,
     onRequestDeleteTemplate: (FoundationId) -> Unit,
     onCancelDeleteTemplate: () -> Unit,
@@ -293,6 +301,7 @@ private fun WorkoutRoutineList(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FoundationText("Your routines", modifier = Modifier.weight(1f), style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                if (!hasActiveSession) onAskAi?.let { FoundationTextAction("Ask AI", onClick = it) }
                 FoundationTextAction("New", onClick = onCreateRoutine)
             }
             Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
