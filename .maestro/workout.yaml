@@ -97,7 +97,12 @@ appId: ${APP_ID}
     commands:
       - tapOn: "Paste AI response"
       - inputText: '{"version":1,"name":"Gym plan","unit":"lb","exercises":[{"catalogId":"bench press","sets":[{"reps":7,"weight":135}]}]}'
-      - hideKeyboard
+      # The form scrolls above the keyboard. Review clears focus itself.
+      - scrollUntilVisible:
+          element: "Review workout"
+          direction: DOWN
+          visibilityPercentage: 90
+      - takeScreenshot: ai-response
       - tapOn: "Review workout"
 - extendedWaitUntil:
     visible: "Save and start workout"
