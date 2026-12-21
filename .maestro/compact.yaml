@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: "Log set"
+    timeout: 45000
+- takeScreenshot: large-text
+- assertVisible: "Log set by voice"
+- assertVisible: "Finish workout"
+- assertVisible: "Edit"
+- tapOn: "Edit"
+- assertVisible: "Save changes"
+- takeScreenshot: large-text-edit
+- tapOn: "Cancel edit"

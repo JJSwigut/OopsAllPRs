@@ -90,6 +90,54 @@ cd build/workout-smoke
 ui_status=0
 "$maestro" --device "$device" test -e APP_ID="$app_id" -e VOICE_MESSAGE="$voice_message" \
   --debug-output "$PWD" "$root/.maestro/workout.yaml" || ui_status=$?
+# Reopen without clearing data. Keep evidence for each independent probe even
+# when an earlier assertion fails. Native tests below must still run.
+probe() {
+  local flow=$1 bundle=$2
+  echo "::group::Readiness $flow"
+  "$maestro" --device "$device" test -e APP_ID="$bundle" \
+    --debug-output "$PWD/$flow" "$root/.maestro/$flow.yaml" || ui_status=1
+  if [[ -d "$flow" ]]; then
+    find "$flow" -type f \( -name '*.png' -o -name 'commands-*.json' \) -exec cp {} . \;
+  fi
+  echo "::endgroup::"
+}
+reopen() {
+  if [[ "$RUNNER_OS" == Linux ]]; then
+    adb shell am force-stop "$app_id"
+    adb shell am start -W -n "$app_id/com.jjswigut.oopsallprs.MainActivity"
+  else
+    xcrun simctl terminate "$device" "$app_id"
+    xcrun simctl launch "$device" "$app_id" -offlineWorkoutDemo
+  fi
+}
+if (( ui_status == 0 )); then
+  reopen
+  probe restart "$app_id"
+  if [[ "$RUNNER_OS" == Linux ]]; then
+    # 320 x 568 dp, 130% text, on this disposable emulator only.
+    adb shell wm density 320
+    adb shell wm size 640x1136
+    adb shell settings put system font_scale 1.30
+  else
+    # Prefer a compact phone on runtimes that still include the SE.
+    compact=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)["devices"]
+print(next((d["udid"] for group in devices.values() for d in group
+            if d["name"] == "iPhone SE (3rd generation)"), ""))')
+    xcrun simctl ui "$device" content_size accessibility-medium
+  fi
+  reopen
+  probe compact "$app_id"
+  if [[ "$RUNNER_OS" == Linux ]]; then
+    adb shell wm size reset
+    adb shell wm density reset
+    adb shell settings put system font_scale 1.0
+  else
+    xcrun simctl ui "$device" content_size large
+  fi
+fi
 # Maestro nests failure screenshots under .maestro, which artifact uploads skip.
 # Copy only screenshots and the command report, never raw driver logs.
 if [[ -d .maestro ]]; then
@@ -121,8 +169,19 @@ if [[ "$RUNNER_OS" == Linux ]]; then
     sleep 2
   done
   adb exec-out screencap -p > build/workout-smoke/first-use.png
+  (cd build/workout-smoke && probe first-use com.jjswigut.oopsallprs.android.fieldtest && exit "$ui_status") || ui_status=1
   cp "$field_apk" build/workout-smoke/Oops-All-PRs-Test.apk
 else
+  # Reinstall with no demo history, developer access or store connection.
+  xcrun simctl uninstall "$device" "$app_id"
+  if [[ -n "${compact:-}" && "$device" != "$compact" ]]; then
+    xcrun simctl shutdown "$device"
+    device="$compact"
+    xcrun simctl bootstatus "$device" -b
+  fi
+  xcrun simctl install "$device" "$RUNNER_TEMP/workout-build/Build/Products/Debug-iphonesimulator/OopsAllPRs.app"
+  xcrun simctl launch "$device" "$app_id" -offlineWorkoutDemo -skipDemoSeed
+  (cd build/workout-smoke && probe first-use "$app_id" && exit "$ui_status") || ui_status=1
   # The 26.5 StoreKit daemon rejects local SKTestSession purchases (see
   # docs/development/launch-integration-verification-2026-09.md). Keep the UI
   # on the latest runtime and run the same purchase assertions on a clean phone.

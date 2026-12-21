@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: "Start workout"
+    timeout: 60000
+- assertNotVisible: ".*Repeat last workout.*"
+- takeScreenshot: fresh
+- tapOn: "Start workout"
+- extendedWaitUntil:
+    visible: ".*[Ee]xercise.*"
+    timeout: 30000
+- takeScreenshot: fresh-start

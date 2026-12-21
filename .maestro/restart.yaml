@@ -1,0 +1,16 @@
+# The hosted runner has just killed and reopened the synthetic Gym plan.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: "Log set"
+    timeout: 45000
+- takeScreenshot: recovered
+- assertVisible: ".*7 reps.*135 lb.*"
+- assertVisible: "1 set"
+- assertVisible: "Log set by voice"
+- assertVisible: "Finish workout"
+- assertVisible: "Edit"
+- tapOn: "Edit"
+- assertVisible: "Save changes"
+- tapOn: "Cancel edit"
+- assertVisible: "Log set"
