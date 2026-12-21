@@ -42,6 +42,7 @@ fun ExercisePickerFlow(
         if (state.isCreatingCustom) {
             CustomExerciseForm(
                 draft = state.customDraft,
+                timedOnly = state.duringRest,
                 isSaving = state.isSaving,
                 onNameChange = onCustomNameChange,
                 onLoggingModeChange = onCustomLoggingModeChange,
@@ -54,7 +55,7 @@ fun ExercisePickerFlow(
                 verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)
             ) {
                 FoundationText(
-                    text = "Add exercise",
+                    text = if (state.duringRest) "Activity during rest" else "Add exercise",
                     modifier = Modifier.semantics { heading() },
                     style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
                 )
@@ -229,6 +230,7 @@ private fun ExerciseResultRow(
 @Composable
 private fun CustomExerciseForm(
     draft: CustomExerciseDraft,
+    timedOnly: Boolean,
     isSaving: Boolean,
     onNameChange: (String) -> Unit,
     onLoggingModeChange: (ExerciseLoggingMode) -> Unit,
@@ -251,7 +253,9 @@ private fun CustomExerciseForm(
                     placeholder = "Exercise name",
                     selectAllOnFocus = true
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+                if (timedOnly) {
+                    FoundationMutedText("Timed activity")
+                } else Row(horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
                     FitButton(
                         text = "Weighted",
                         onClick = { onLoggingModeChange(ExerciseLoggingMode.WEIGHTED) },
