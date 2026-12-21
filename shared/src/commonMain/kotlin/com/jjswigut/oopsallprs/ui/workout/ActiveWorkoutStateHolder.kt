@@ -71,6 +71,9 @@ class ActiveWorkoutStateHolder(
     private val saveDefaultExerciseIds = linkedSetOf<FoundationId>()
     private var activeWorkoutId: FoundationId? = null
     private var focus: ActiveWorkoutFocus? = null
+    private var recovery: ActiveRecoveryView? = null
+    private var recoveryStarting = false
+    private var recoveryPreviousDraft: SetRowDraft? = null
     private var startTimerWithFirstSet: Boolean = true
 
     private val _state = MutableStateFlow(ActiveWorkoutState())
@@ -81,6 +84,7 @@ class ActiveWorkoutStateHolder(
         restoredFocus: ActiveWorkoutFocus? = null,
         now: Instant = Clock.System.now()
     ) {
+        val previousWorkoutId = activeWorkoutId
         activeWorkoutId = workoutId
         val workout = lifecycle.activeWorkout(workoutId)
         if (workout == null) {
@@ -91,9 +95,21 @@ class ActiveWorkoutStateHolder(
         hydrateConfigurations(workout)
         val personalRecords = progress?.personalRecords().orEmpty()
         startTimerWithFirstSet = preferences?.startWorkoutTimerWithFirstSet() ?: true
-        hydrateDrafts(workout)
+        val uxSession = activeUx?.loadUxSession(workoutId)
+        if (previousWorkoutId != workoutId) {
+            recovery = null
+            recoveryPreviousDraft = null
+            drafts.clear()
+        }
+        recovery = uxSession?.recoveryOriginExerciseId?.let { origin ->
+            val exerciseId = uxSession.focusedExerciseInstanceId
+            if (exerciseId != null && exerciseId != origin &&
+                workout.exercises.any { it.id == origin } && workout.exercises.any { it.id == exerciseId }
+            ) ActiveRecoveryView(exerciseId, origin) else null
+        }
+        hydrateDrafts(workout, uxSession?.focusedDraftId)
         hydrateConfigurationPreferences(workout)
-        focus = restoredFocus ?: activeUx?.loadUxSession(workoutId)?.toFocus()
+        focus = restoredFocus ?: uxSession?.toFocus()
         val focusedExerciseId = focus?.exerciseInstanceId
             ?: workout.exercises.minByOrNull { it.position.value }?.id
         focusedExerciseId?.let {
@@ -165,6 +181,129 @@ class ActiveWorkoutStateHolder(
                 foundationSuccess(result.value.id)
             }
         }
+    }
+
+    private fun recoveryOrigin(now: Instant): FoundationId? {
+        if (recovery != null || recoveryStarting || _state.value.isSaving) return null
+        val view = _state.value.workout ?: return null
+        val rest = view.activeRest?.takeIf { it.endsAt > now } ?: return null
+        val origin = rest.originSetId ?: return null
+        return view.exerciseBlocks.firstOrNull { block -> block.loggedRows.any { it.setId == origin } }
+            ?.exerciseInstanceId
+    }
+
+    suspend fun addActiveRecovery(
+        reference: ExerciseReference,
+        now: Instant = Clock.System.now()
+    ): FoundationResult<FoundationId> {
+        val workoutId = activeWorkoutId
+            ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
+        if (recoveryOrigin(now) == null) return foundationFailure(FoundationError.Validation("No active lift rest"))
+        val existing = _state.value.workout?.exerciseBlocks?.firstOrNull {
+            it.exerciseCatalogId == reference.exerciseCatalogId &&
+                it.loggingConfiguration.measures.any { measure -> measure.kind == MeasureKind.DURATION } &&
+                it.loggingConfiguration.measures.none { measure -> measure.kind == MeasureKind.REPETITIONS }
+        }
+        if (existing != null) return startActiveRecovery(existing.exerciseInstanceId, now)
+        if (reference.resolvedLoggingConfiguration.configuration.measures.none { it.kind == MeasureKind.DURATION } ||
+            reference.resolvedLoggingConfiguration.configuration.measures.any { it.kind == MeasureKind.REPETITIONS }
+        ) return foundationFailure(FoundationError.Validation("Choose a timed exercise"))
+        val origin = recoveryOrigin(now) ?: return foundationFailure(FoundationError.Validation("No active lift rest"))
+        recoveryStarting = true
+        return try {
+            when (val added = setLogging.addExercise(workoutId, reference, now)) {
+                is FoundationResult.Failure -> foundationFailure(added.error)
+                is FoundationResult.Success -> beginActiveRecovery(added.value.id, origin, now)
+            }
+        } finally {
+            recoveryStarting = false
+        }
+    }
+
+    suspend fun startActiveRecovery(
+        existingExerciseInstanceId: FoundationId,
+        now: Instant = Clock.System.now()
+    ): FoundationResult<FoundationId> {
+        val origin = recoveryOrigin(now)
+            ?: return foundationFailure(FoundationError.Validation("No active lift rest"))
+        recoveryStarting = true
+        return try {
+            beginActiveRecovery(existingExerciseInstanceId, origin, now)
+        } finally {
+            recoveryStarting = false
+        }
+    }
+
+    private suspend fun beginActiveRecovery(
+        exerciseId: FoundationId,
+        origin: FoundationId,
+        now: Instant
+    ): FoundationResult<FoundationId> {
+        val workoutId = activeWorkoutId ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
+        val workout = lifecycle.activeWorkout(workoutId)
+            ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
+        val exercise = workout.exercises.firstOrNull { it.id == exerciseId }
+            ?: return foundationFailure(FoundationError.NotFound("Exercise not found"))
+        val config = exercise.resolvedLoggingConfiguration.configuration
+        if (exerciseId == origin || config.measures.none { it.kind == MeasureKind.DURATION } ||
+            config.measures.any { it.kind == MeasureKind.REPETITIONS }
+        ) return foundationFailure(FoundationError.Validation("Choose a timed exercise"))
+        recoveryPreviousDraft = drafts[exerciseId]
+        val position = OrderedPosition(exercise.sets.count { it.isLogged })
+        val draft = SetRowDraft(
+            draftId = FoundationId("recovery-${exerciseId.value}-${now.toEpochMilliseconds()}"),
+            exerciseInstanceId = exerciseId,
+            position = position,
+            setKind = config.legacySetKind(exercise.reference.isBodyweight),
+            captureConfigurationId = config.id,
+            loggingConfiguration = config,
+            reps = null,
+            weight = null
+        )
+        recovery = ActiveRecoveryView(exerciseId, origin)
+        drafts[exerciseId] = draft
+        persistDraft(draft, now)
+        focus = ActiveWorkoutFocus(exerciseId, draft.draftId, now)
+        persistFocus(now)
+        hydrate(workoutId, focus, now)
+        _state.value = _state.value.copy(isExerciseOverviewVisible = false)
+        return foundationSuccess(exerciseId)
+    }
+
+    suspend fun cancelActiveRecovery(now: Instant = Clock.System.now()): FoundationResult<Unit> {
+        val workoutId = activeWorkoutId
+            ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
+        val current = recovery ?: return foundationFailure(FoundationError.Validation("No active recovery"))
+        if (_state.value.isSaving) return foundationFailure(FoundationError.Conflict("Set is already saving"))
+        restoreRecoveryDraft(workoutId, current.exerciseInstanceId, now)
+        returnToRecoveryOrigin(current, now)
+        persistFocus(now)
+        hydrate(workoutId, focus, now)
+        return foundationSuccess(Unit)
+    }
+
+    private suspend fun restoreRecoveryDraft(
+        workoutId: FoundationId,
+        exerciseId: FoundationId,
+        now: Instant,
+        completed: Boolean = false
+    ) {
+        activeUx?.clearExerciseDrafts(workoutId, exerciseId)
+        drafts.remove(exerciseId)
+        recoveryPreviousDraft?.let { previous ->
+            val restored = if (completed) previous.copy(position = OrderedPosition(previous.position.value + 1)) else previous
+            drafts[exerciseId] = restored
+            persistDraft(restored, now)
+        }
+        recoveryPreviousDraft = null
+    }
+
+    private fun returnToRecoveryOrigin(current: ActiveRecoveryView, now: Instant) {
+        recovery = null
+        val origin = _state.value.workout?.exerciseBlocks?.firstOrNull {
+            it.exerciseInstanceId == current.originExerciseInstanceId
+        }
+        focus = origin?.let { ActiveWorkoutFocus(it.exerciseInstanceId, it.draft.draftId, now) }
     }
 
     suspend fun confirmFocusedDraft(): FoundationResult<ExerciseSet> {
@@ -254,10 +393,18 @@ class ActiveWorkoutStateHolder(
         val block = view.exerciseBlocks.firstOrNull { it.exerciseInstanceId == exerciseInstanceId }
             ?: return foundationFailure(FoundationError.NotFound("Exercise not found: $exerciseInstanceId"))
         val originalDraft = block.draft
+        if (recovery != null && recovery?.exerciseInstanceId != exerciseInstanceId) {
+            return foundationFailure(FoundationError.Conflict("Finish or cancel active recovery first"))
+        }
         if (originalDraft.isPending) {
             return foundationFailure(FoundationError.Conflict("Set is already saving"))
         }
-        val draft = if (command == null) originalDraft else originalDraft.copy(
+        val loggedAt = Clock.System.now()
+        val draft = if (command == null) originalDraft.copy(
+            durationMs = originalDraft.durationAt(loggedAt),
+            timerStartedAt = null,
+            previewDurationMs = null
+        ) else originalDraft.copy(
             reps = command.reps,
             weight = command.weight,
             durationMs = command.durationMs,
@@ -278,7 +425,6 @@ class ActiveWorkoutStateHolder(
 
         _state.value = _state.value.copy(isSaving = true, errorMessage = null)
         setDraft(originalDraft.copy(isPending = true, inlineError = null))
-        val loggedAt = Clock.System.now()
         val result = setLogging.confirmSet(
             activeWorkoutId = workoutId,
             exerciseInstanceId = exerciseInstanceId,
@@ -299,8 +445,13 @@ class ActiveWorkoutStateHolder(
                 result
             }
             is FoundationResult.Success -> {
-                activeUx?.clearExerciseDrafts(workoutId, exerciseInstanceId)
-                drafts.remove(exerciseInstanceId)
+                val completedRecovery = recovery?.takeIf { it.exerciseInstanceId == exerciseInstanceId }
+                if (completedRecovery != null) {
+                    restoreRecoveryDraft(workoutId, exerciseInstanceId, loggedAt, completed = true)
+                } else {
+                    activeUx?.clearExerciseDrafts(workoutId, exerciseInstanceId)
+                    drafts.remove(exerciseInstanceId)
+                }
                 val savedWorkout = lifecycle.activeWorkout(workoutId)
                 if (savedWorkout != null) {
                     derivePrFeedback(savedWorkout, exerciseInstanceId, result.value)
@@ -310,7 +461,7 @@ class ActiveWorkoutStateHolder(
                     loggedPosition = result.value.position
                 ) ?: LoggingTransition(exerciseInstanceId, RestAfterLogging.KEEP)
                 val transitionAt = result.value.loggedAt ?: loggedAt
-                when (transition.restAfterLogging) {
+                when (if (completedRecovery != null) RestAfterLogging.KEEP else transition.restAfterLogging) {
                     RestAfterLogging.KEEP -> Unit
                     RestAfterLogging.CLEAR -> lifecycle.clearRestTimer(workoutId, transitionAt)
                     RestAfterLogging.START_CONFIGURED -> lifecycle.startRestTimer(
@@ -322,15 +473,20 @@ class ActiveWorkoutStateHolder(
                 }
                 _state.value = _state.value.copy(isSaving = false, lastLoggedSet = result.value, errorMessage = null)
                 val nextExercise = savedWorkout?.exercises?.firstOrNull { it.id == transition.nextExerciseId }
-                focus = nextExercise?.let {
-                    ActiveWorkoutFocus(
-                        exerciseInstanceId = it.id,
-                        draftId = FoundationId("draft-${it.id.value}-${it.sets.size}"),
-                        updatedAt = transitionAt
-                    )
-                } ?: focus
+                if (completedRecovery != null) {
+                    returnToRecoveryOrigin(completedRecovery, transitionAt)
+                    persistFocus(transitionAt)
+                } else {
+                    focus = nextExercise?.let {
+                        ActiveWorkoutFocus(
+                            exerciseInstanceId = it.id,
+                            draftId = FoundationId("draft-${it.id.value}-${it.sets.size}"),
+                            updatedAt = transitionAt
+                        )
+                    } ?: focus
+                }
                 hydrate(workoutId, focus)
-                _state.value = _state.value.copy(isExerciseOverviewVisible = transition.showExerciseOverview)
+                _state.value = _state.value.copy(isExerciseOverviewVisible = completedRecovery == null && transition.showExerciseOverview)
                 result
             }
         }
@@ -440,10 +596,22 @@ class ActiveWorkoutStateHolder(
     suspend fun toggleDraftTimer(exerciseInstanceId: FoundationId, now: Instant = Clock.System.now()) {
         updateDraft(exerciseInstanceId) { draft ->
             if (draft.timerStartedAt == null) {
-                draft.copy(timerStartedAt = now, previewDurationMs = null, inlineError = null)
+                draft.copy(durationMs = 0L, timerStartedAt = now, previewDurationMs = null, inlineError = null)
             } else {
-                draft.copy(durationMs = draft.effectiveDurationMs(), timerStartedAt = null, previewDurationMs = null, inlineError = null)
+                draft.copy(durationMs = draft.durationAt(now), timerStartedAt = null, previewDurationMs = null, inlineError = null)
             }
+        }
+    }
+
+    suspend fun updateDraftTimerTarget(exerciseInstanceId: FoundationId, targetMs: Long?) {
+        updateDraft(exerciseInstanceId) {
+            it.copy(
+                timerTargetMs = targetMs?.coerceAtLeast(0L),
+                durationMs = 0L,
+                timerStartedAt = null,
+                previewDurationMs = null,
+                inlineError = null
+            )
         }
     }
 
@@ -530,6 +698,7 @@ class ActiveWorkoutStateHolder(
     }
 
     suspend fun setFocus(exerciseInstanceId: FoundationId, now: Instant = Clock.System.now()) {
+        if (recovery != null && recovery?.exerciseInstanceId != exerciseInstanceId) return
         val block = _state.value.workout?.exerciseBlocks?.firstOrNull { it.exerciseInstanceId == exerciseInstanceId }
         if (block?.circuitProgress?.isComplete == true) {
             _state.value = _state.value.copy(isExerciseOverviewVisible = true)
@@ -824,11 +993,19 @@ class ActiveWorkoutStateHolder(
         }
     }
 
-    private suspend fun hydrateDrafts(workout: ActiveWorkout) {
+    private suspend fun hydrateDrafts(workout: ActiveWorkout, focusedDraftId: FoundationId?) {
         val validExerciseIds = workout.exercises.map { it.id }.toSet()
         val persisted = activeUx?.loadSetDrafts(workout.id).orEmpty()
+        val recoveryId = recovery?.exerciseInstanceId
+        if (recoveryId != null) {
+            val previous = persisted.firstOrNull { it.exerciseInstanceId == recoveryId && it.draftId != focusedDraftId }
+            if (previous != null) {
+                configurationFor(previous.captureConfigurationId)?.let { recoveryPreviousDraft = previous.toRowDraft(it) }
+            }
+        }
         persisted
             .filter { it.exerciseInstanceId in validExerciseIds }
+            .filter { it.exerciseInstanceId != recoveryId || it.draftId == focusedDraftId }
             .forEach { draft ->
                 val configuration = configurationFor(draft.captureConfigurationId)
                 if (configuration == null) {
@@ -962,7 +1139,7 @@ class ActiveWorkoutStateHolder(
             startTimerWithFirstSet = startTimerWithFirstSet,
             now = now,
             errorMessage = _state.value.errorMessage
-        )
+        ).copy(activeRecovery = recovery)
         view.exerciseBlocks.forEach { block ->
             if (!drafts.containsKey(block.exerciseInstanceId)) {
                 drafts[block.exerciseInstanceId] = block.draft
@@ -997,6 +1174,7 @@ class ActiveWorkoutStateHolder(
                 weight = draft.weight,
                 durationMs = draft.durationMs,
                 timerStartedAt = draft.timerStartedAt,
+                timerTargetMs = draft.timerTargetMs,
                 captureConfigurationId = draft.captureConfigurationId,
                 distanceMeters = draft.distanceMeters,
                 observedEffort = draft.observedEffort,
@@ -1016,6 +1194,7 @@ class ActiveWorkoutStateHolder(
                 activeWorkoutId = workoutId,
                 focusedExerciseInstanceId = current.exerciseInstanceId,
                 focusedDraftId = current.draftId,
+                recoveryOriginExerciseId = recovery?.originExerciseInstanceId,
                 updatedAt = now
             )
         )
@@ -1074,7 +1253,8 @@ class ActiveWorkoutStateHolder(
             durationMs = durationMs,
             distanceMeters = distanceMeters,
             observedEffort = observedEffort,
-            timerStartedAt = timerStartedAt
+            timerStartedAt = timerStartedAt,
+            timerTargetMs = timerTargetMs
         )
 
     private suspend fun hydrateConfigurations(workout: ActiveWorkout) {
