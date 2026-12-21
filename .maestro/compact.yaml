@@ -12,8 +12,8 @@ appId: ${APP_ID}
       notVisible: "Edit"
     commands:
       - swipe:
-          start: "50%,27%"
-          end: "50%,6%"
+          start: "50%,20%"
+          end: "50%,5%"
           duration: 500
       - waitForAnimationToEnd
 - takeScreenshot: large-text-overview
