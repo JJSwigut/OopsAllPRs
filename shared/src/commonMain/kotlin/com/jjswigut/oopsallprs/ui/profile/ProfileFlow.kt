@@ -30,6 +30,7 @@ import com.jjswigut.oopsallprs.ds.component.FitRoller
 import com.jjswigut.oopsallprs.ds.component.FitSegmentedControl
 import com.jjswigut.oopsallprs.ds.component.FitToggle
 import com.jjswigut.oopsallprs.ds.theme.FitTheme
+import com.jjswigut.oopsallprs.platform.supportsRestSoundSetting
 import com.jjswigut.oopsallprs.ui.common.RestDurationRoller
 import com.jjswigut.oopsallprs.ui.common.formatRestDurationSeconds
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
@@ -559,12 +560,14 @@ private fun RestPreferencesCard(
                     style = FitButtonStyle.Secondary
                 )
             }
-            ToggleRow(
-                label = "Rest sound",
-                value = if (state.restSoundEnabled) "On" else "Off",
-                checked = state.restSoundEnabled,
-                onCheckedChange = onRestSoundChanged
-            )
+            if (supportsRestSoundSetting) {
+                ToggleRow(
+                    label = "Rest sound",
+                    value = if (state.restSoundEnabled) "On" else "Off",
+                    checked = state.restSoundEnabled,
+                    onCheckedChange = onRestSoundChanged
+                )
+            }
             ToggleRow(
                 label = "Show rest timer outside app",
                 value = if (state.restTimerSurfaceEnabled) "On" else "Off",
