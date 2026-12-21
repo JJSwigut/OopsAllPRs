@@ -246,6 +246,9 @@ class SqlFoundationStore(
             ?.let { requireNotNull(it.toLoggingConfigurationOrNull(strict = true)) }
 
     override suspend fun loggingConfiguration(id: LoggingConfigurationId): LoggingConfiguration? =
+        readLoggingConfiguration(id)
+
+    private fun readLoggingConfiguration(id: LoggingConfigurationId): LoggingConfiguration? =
         loggingConfigurationQueries.selectLoggingConfiguration(id.value).executeAsOneOrNull()
             ?.toLoggingConfigurationOrNull()
 
@@ -649,7 +652,7 @@ class SqlFoundationStore(
     override suspend fun saveSetDraft(draft: PersistedSetDraft) = writeSetDraft(draft)
 
     private fun writeSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft> {
-        if (loggingConfiguration(draft.captureConfigurationId) == null) {
+        if (readLoggingConfiguration(draft.captureConfigurationId) == null) {
             return foundationFailure(
                 FoundationError.Validation("Unknown or malformed logging configuration: ${draft.captureConfigurationId}")
             )
