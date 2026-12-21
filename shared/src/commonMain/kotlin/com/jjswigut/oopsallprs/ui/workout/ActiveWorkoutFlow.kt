@@ -1051,24 +1051,26 @@ private fun RecoveryActivity(
             FoundationMutedText("Log this activity to return to your next set.")
         }
         FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
-            SetRow(
-                draft = activity.draft,
-                onRepsChange = {},
-                onWeightChange = {},
-                onDurationChange = onDurationChange,
-                onTimerToggle = onTimerToggle,
-                onTimerTargetChange = onTargetChange,
-                onLog = onLog,
-                actionLabel = "Log and return"
-            )
-            error?.let { FoundationText(it, style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)) }
-            FitButton(
-                text = "Cancel activity",
-                enabled = !activity.draft.isPending,
-                onClick = onCancel,
-                modifier = Modifier.fillMaxWidth(),
-                style = FitButtonStyle.Secondary
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+                SetRow(
+                    draft = activity.draft,
+                    onRepsChange = {},
+                    onWeightChange = {},
+                    onDurationChange = onDurationChange,
+                    onTimerToggle = onTimerToggle,
+                    onTimerTargetChange = onTargetChange,
+                    onLog = onLog,
+                    actionLabel = "Log and return"
+                )
+                error?.let { FoundationText(it, style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)) }
+                FitButton(
+                    text = "Cancel activity",
+                    enabled = !activity.draft.isPending,
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = FitButtonStyle.Secondary
+                )
+            }
         }
     }
 }

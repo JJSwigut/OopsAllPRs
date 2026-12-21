@@ -42,7 +42,7 @@ appId: ${APP_ID}
     timeout: 20000
 - takeScreenshot: bike-running
 - tapOn: "Stop timer"
-- assertVisible: "Start timer"
+- assertVisible: "Restart timer"
 - takeScreenshot: bike-stopped
 - tapOn: "Log set"
 - extendedWaitUntil:

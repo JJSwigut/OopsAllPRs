@@ -10,6 +10,7 @@ class TimedDurationControlsTest {
         assertEquals(listOf(1, 2, 5, 10), timedTargetPresets)
         assertEquals(25_000L, timedDisplayMs(25_000L, null))
         assertEquals(35_000L, timedDisplayMs(25_000L, 60_000L))
+        assertEquals(1_000L, timedDisplayMs(59_999L, 60_000L))
         assertEquals(60_000L, timedDisplayMs(60_000L, 60_000L))
         assertEquals(72_000L, timedDisplayMs(72_000L, 60_000L))
     }

@@ -76,5 +76,48 @@ class ActiveWorkoutActiveRecoveryTest {
         restored.cancelActiveRecovery(now).successValue()
         assertEquals(lift.id, restored.state.value.workout?.focus?.exerciseInstanceId)
         assertNull(restored.state.value.workout?.activeRecovery)
+        assertEquals(listOf(lift.id), restored.state.value.workout?.exerciseBlocks?.map { it.exerciseInstanceId })
+    }
+
+    @Test
+    fun openingBikeRideCountsFromTheStartOfTheInterval() = runTest {
+        val harness = FoundationHarness()
+        val workout = harness.lifecycle.startEmpty(Instant.fromEpochMilliseconds(1_000)).successValue()
+        val bike = harness.setLogging.addExercise(workout.id, harness.timedReference).successValue()
+        harness.setLogging.confirmSet(
+            workout.id, bike.id, SetKind.TIMED, null, null, 0,
+            loggedAt = Instant.fromEpochMilliseconds(311_000), durationMs = 300_000
+        ).successValue()
+        val saved = assertNotNull(harness.lifecycle.activeWorkout(workout.id))
+        assertEquals(11_000L, saved.effectiveStartedAt(true).toEpochMilliseconds())
+        assertEquals(workout.startedAt, saved.effectiveStartedAt(false))
+    }
+
+    @Test
+    fun twoRecoveryIntervalsReuseOneActivityAndAnExpiredRestStaysExpired() = runTest {
+        val harness = FoundationHarness()
+        val now = Clock.System.now()
+        val workout = harness.lifecycle.startEmpty(now).successValue()
+        val lift = harness.setLogging.addExercise(workout.id, harness.weightedReference, now).successValue()
+        val holder = ActiveWorkoutStateHolder(harness.setLogging, harness.lifecycle, harness.store)
+        holder.hydrate(workout.id, now = now)
+        holder.updateDraftWeight(lift.id, WeightKg(50.0))
+        holder.confirmDraft(lift.id).successValue()
+        val first = holder.addActiveRecovery(harness.timedReference).successValue()
+        holder.updateDraftTimerTarget(first, 120_000)
+        assertEquals(120_000L, holder.confirmFocusedDraft().successValue().durationMs)
+        holder.confirmDraft(lift.id).successValue()
+        val second = holder.addActiveRecovery(harness.timedReference).successValue()
+        assertEquals(first, second)
+        holder.updateDraftTimerTarget(second, 120_000)
+        holder.toggleDraftTimer(second, now)
+        holder.toggleDraftTimer(second, Instant.fromEpochMilliseconds(now.toEpochMilliseconds() + 45_000))
+        holder.refreshTimers(Instant.fromEpochMilliseconds(now.toEpochMilliseconds() + 300_000))
+        assertEquals(45_000L, holder.confirmFocusedDraft().successValue().durationMs)
+        val view = assertNotNull(holder.state.value.workout)
+        assertNull(view.activeRest)
+        assertEquals(lift.id, view.focus?.exerciseInstanceId)
+        assertEquals(2, view.exerciseBlocks.size)
+        assertEquals(listOf(120_000L, 45_000L), view.exerciseBlocks.single { it.exerciseInstanceId == first }.loggedRows.mapNotNull { it.durationMs })
     }
 }

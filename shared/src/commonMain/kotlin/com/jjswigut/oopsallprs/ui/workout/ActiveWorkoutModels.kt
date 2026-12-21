@@ -129,6 +129,10 @@ data class SetRowDraft(
 
     fun effectiveDurationMs(): Long? = previewDurationMs ?: durationMs
 
+    // A selected preset can be logged directly. Once started, always log measured time.
+    val unstartedTarget: Long?
+        get() = timerTargetMs?.takeIf { !isTimerRunning && (durationMs ?: 0L) == 0L }
+
     fun durationAt(now: Instant): Long? = timerStartedAt?.let {
         (durationMs ?: 0L) + (now.toEpochMilliseconds() - it.toEpochMilliseconds()).coerceAtLeast(0L)
     } ?: durationMs

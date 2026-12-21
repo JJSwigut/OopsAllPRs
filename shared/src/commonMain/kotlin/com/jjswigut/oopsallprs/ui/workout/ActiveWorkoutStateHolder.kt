@@ -101,7 +101,7 @@ class ActiveWorkoutStateHolder(
             recoveryPreviousDraft = null
             drafts.clear()
         }
-        recovery = uxSession?.recoveryOriginExerciseId?.let { origin ->
+        if (activeUx != null) recovery = uxSession?.recoveryOriginExerciseId?.let { origin ->
             val exerciseId = uxSession.focusedExerciseInstanceId
             if (exerciseId != null && exerciseId != origin &&
                 workout.exercises.any { it.id == origin } && workout.exercises.any { it.id == exerciseId }
@@ -200,9 +200,8 @@ class ActiveWorkoutStateHolder(
             ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
         if (recoveryOrigin(now) == null) return foundationFailure(FoundationError.Validation("No active lift rest"))
         val existing = _state.value.workout?.exerciseBlocks?.firstOrNull {
-            it.exerciseCatalogId == reference.exerciseCatalogId &&
-                it.loggingConfiguration.measures.any { measure -> measure.kind == MeasureKind.DURATION } &&
-                it.loggingConfiguration.measures.none { measure -> measure.kind == MeasureKind.REPETITIONS }
+            it.exerciseCatalogId == reference.exerciseCatalogId && it.groupId == null &&
+                it.loggingConfiguration.measures.singleOrNull()?.kind == MeasureKind.DURATION
         }
         if (existing != null) return startActiveRecovery(existing.exerciseInstanceId, now)
         if (reference.resolvedLoggingConfiguration.configuration.measures.none { it.kind == MeasureKind.DURATION } ||
@@ -245,11 +244,12 @@ class ActiveWorkoutStateHolder(
         val exercise = workout.exercises.firstOrNull { it.id == exerciseId }
             ?: return foundationFailure(FoundationError.NotFound("Exercise not found"))
         val config = exercise.resolvedLoggingConfiguration.configuration
-        if (exerciseId == origin || config.measures.none { it.kind == MeasureKind.DURATION } ||
-            config.measures.any { it.kind == MeasureKind.REPETITIONS }
+        if (exerciseId == origin || exercise.groupContext != null ||
+            config.measures.singleOrNull()?.kind != MeasureKind.DURATION
         ) return foundationFailure(FoundationError.Validation("Choose a timed exercise"))
         recoveryPreviousDraft = drafts[exerciseId]
-        val position = OrderedPosition(exercise.sets.count { it.isLogged })
+        val position = exercise.sets.firstOrNull { !it.isLogged }?.position
+            ?: OrderedPosition((exercise.sets.maxOfOrNull { it.position.value } ?: -1) + 1)
         val draft = SetRowDraft(
             draftId = FoundationId("recovery-${exerciseId.value}-${now.toEpochMilliseconds()}"),
             exerciseInstanceId = exerciseId,
@@ -407,7 +407,7 @@ class ActiveWorkoutStateHolder(
         }
         val loggedAt = Clock.System.now()
         val draft = if (command == null) originalDraft.copy(
-            durationMs = originalDraft.durationAt(loggedAt),
+            durationMs = originalDraft.unstartedTarget ?: originalDraft.durationAt(loggedAt),
             timerStartedAt = null,
             previewDurationMs = null
         ) else originalDraft.copy(
@@ -523,6 +523,7 @@ class ActiveWorkoutStateHolder(
         updateDraft(exerciseInstanceId) {
             it.copy(
                 durationMs = durationMs?.coerceAtLeast(0L),
+                timerTargetMs = null,
                 timerStartedAt = null,
                 previewDurationMs = null,
                 inlineError = null
@@ -602,7 +603,7 @@ class ActiveWorkoutStateHolder(
     suspend fun toggleDraftTimer(exerciseInstanceId: FoundationId, now: Instant = Clock.System.now()) {
         updateDraft(exerciseInstanceId) { draft ->
             if (draft.timerStartedAt == null) {
-                draft.copy(durationMs = 0L, timerStartedAt = now, previewDurationMs = null, inlineError = null)
+                draft.copy(durationMs = 0L, timerStartedAt = now, previewDurationMs = null, inlineError = null, prefillHint = null)
             } else {
                 draft.copy(durationMs = draft.durationAt(now), timerStartedAt = null, previewDurationMs = null, inlineError = null)
             }
@@ -613,6 +614,7 @@ class ActiveWorkoutStateHolder(
         updateDraft(exerciseInstanceId) {
             it.copy(
                 timerTargetMs = targetMs?.takeIf { it > 0L },
+                prefillHint = null,
                 durationMs = 0L,
                 timerStartedAt = null,
                 previewDurationMs = null,
@@ -1176,23 +1178,22 @@ class ActiveWorkoutStateHolder(
     }
 
     private fun SetRowDraft.persisted(workoutId: FoundationId, now: Instant): PersistedSetDraft {
-        val draft = this
         return PersistedSetDraft(
-                draftId = draft.draftId,
-                activeWorkoutId = workoutId,
-                exerciseInstanceId = draft.exerciseInstanceId,
-                position = draft.position,
-                setKind = draft.setKind,
-                reps = draft.reps,
-                weight = draft.weight,
-                durationMs = draft.durationMs,
-                timerStartedAt = draft.timerStartedAt,
-                timerTargetMs = draft.timerTargetMs,
-                captureConfigurationId = draft.captureConfigurationId,
-                distanceMeters = draft.distanceMeters,
-                observedEffort = draft.observedEffort,
-                updatedAt = now
-            )
+            draftId = this.draftId,
+            activeWorkoutId = workoutId,
+            exerciseInstanceId = this.exerciseInstanceId,
+            position = this.position,
+            setKind = this.setKind,
+            reps = this.reps,
+            weight = this.weight,
+            durationMs = this.durationMs,
+            timerStartedAt = this.timerStartedAt,
+            timerTargetMs = this.timerTargetMs,
+            captureConfigurationId = this.captureConfigurationId,
+            distanceMeters = this.distanceMeters,
+            observedEffort = this.observedEffort,
+            updatedAt = now
+        )
     }
 
     private suspend fun persistFocus(now: Instant = Clock.System.now()) {

@@ -234,6 +234,23 @@ class InMemoryFoundationStore :
         return foundationSuccess(draft)
     }
 
+    override suspend fun endRecoveryDraft(
+        workoutId: FoundationId,
+        exerciseId: FoundationId,
+        completed: Boolean,
+        now: kotlinx.datetime.Instant
+    ) {
+        val session = activeUxSessions[workoutId] ?: return
+        if (session.recoveryOriginExerciseId == null || session.focusedExerciseInstanceId != exerciseId) return
+        super<ActiveWorkoutUxRepository>.endRecoveryDraft(workoutId, exerciseId, completed, now)
+        if (!completed && activeSetDrafts.values.none { it.exerciseInstanceId == exerciseId }) {
+            val workout = activeWorkouts[workoutId] ?: return
+            activeWorkouts[workoutId] = workout.copy(
+                exercises = workout.exercises.filterNot { it.id == exerciseId && it.sets.isEmpty() }
+            )
+        }
+    }
+
     override suspend fun clearExerciseDrafts(
         activeWorkoutId: FoundationId,
         exerciseInstanceId: FoundationId

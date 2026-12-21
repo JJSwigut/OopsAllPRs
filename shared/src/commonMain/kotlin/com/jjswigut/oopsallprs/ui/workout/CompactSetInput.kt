@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jjswigut.oopsallprs.domain.model.Effort
@@ -184,6 +185,7 @@ fun CompactSetInput(
     showTimerControl: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    var editingDuration by remember(draft.draftId) { mutableStateOf(false) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -242,6 +244,8 @@ fun CompactSetInput(
                         onTimerToggle = onTimerToggle,
                         onTimerTargetChange = onTimerTargetChange,
                         showTimerControl = showTimerControl,
+                        editing = editingDuration,
+                        onEditingChanged = { editingDuration = it },
                         modifier = Modifier.fillMaxWidth()
                     )
                     MeasureKind.DISTANCE -> NumericStepper(
@@ -273,21 +277,22 @@ fun CompactSetInput(
         (draft.inputError ?: draft.inlineError)?.let { error ->
             FoundationText(text = error, style = FitTheme.type.caption.copy(color = FitTheme.colors.danger))
         }
-        PrimaryActionWithVoice(
+        if (!editingDuration) PrimaryActionWithVoice(
             label = when {
                 draft.isPending -> pendingLabel
                 draft.inlineError != null -> "Retry"
+                draft.unstartedTarget != null && actionLabel == "Log set" -> "Log ${formatDurationMs(draft.unstartedTarget)}"
                 else -> actionLabel
             },
             onAction = onLog,
             voiceControl = voiceControl,
-            enabled = !draft.isPending
+            enabled = !draft.isPending && (draft.isTimerRunning || draft.unstartedTarget != null ||
+                draft.loggingConfiguration.measures.none { it.kind == MeasureKind.DURATION && it.requirement == MeasureRequirement.REQUIRED } ||
+                (draft.effectiveDurationMs() ?: 0L) > 0L)
         )
         val measureKinds = draft.loggingConfiguration.measures.map { it.kind }
         if (measureKinds == listOf(MeasureKind.REPETITIONS) && draft.loggingConfiguration.observedEffort == null) {
             FoundationMutedText("Reps only")
-        } else if (measureKinds == listOf(MeasureKind.DURATION) && draft.loggingConfiguration.observedEffort == null) {
-            FoundationMutedText("Time only")
         }
     }
 }
@@ -369,6 +374,8 @@ private fun TimedDurationInput(
     onTimerToggle: () -> Unit,
     onTimerTargetChange: (Long?) -> Unit,
     showTimerControl: Boolean,
+    editing: Boolean,
+    onEditingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val elapsed = draft.effectiveDurationMs() ?: 0L
@@ -383,16 +390,24 @@ private fun TimedDurationInput(
             haptics.perform(HapticType.Success)
         }
     }
-    var editing by remember(draft.draftId) { mutableStateOf(false) }
     var secondsInput by remember(draft.draftId) { mutableStateOf("") }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-        FoundationMutedText(if (target != null && elapsed < target) "Time remaining" else "Elapsed time")
+        val countingDown = target != null && elapsed < target && (draft.isTimerRunning || elapsed == 0L)
+        FoundationMutedText(when {
+            countingDown && !draft.isTimerRunning -> "Target time"
+            countingDown -> "Time remaining"
+            else -> "Elapsed time"
+        })
         FoundationText(
-            text = formatDurationMs(timedDisplayMs(elapsed, target)),
-            style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
+            text = formatDurationMs(timedDisplayMs(elapsed, target.takeIf { countingDown })),
+            modifier = Modifier.fillMaxWidth(),
+            style = (if (draft.isTimerRunning) FitTheme.type.displayXL else FitTheme.type.displayL).copy(
+                textAlign = TextAlign.Center,
+                color = if (draft.isTimerRunning) FitTheme.colors.accent else FitTheme.colors.onSurface
+            )
         )
         if (target != null && elapsed >= target) FoundationMutedText("Target reached")
-        if (showTimerControl) {
+        if (showTimerControl && !editing) {
             if (!draft.isTimerRunning) {
                 FoundationMutedText("Timer target")
                 Row(
@@ -439,7 +454,11 @@ private fun TimedDurationInput(
                 }
             }
             FitButton(
-                text = if (draft.isTimerRunning) "Stop timer" else "Start timer",
+                text = when {
+                    draft.isTimerRunning -> "Stop timer"
+                    elapsed > 0L -> "Restart timer"
+                    else -> "Start timer"
+                },
                 onClick = onTimerToggle,
                 modifier = Modifier.fillMaxWidth(),
                 style = FitButtonStyle.Secondary
@@ -460,9 +479,15 @@ private fun TimedDurationInput(
                     text = "Apply duration",
                     onClick = {
                         duration?.let(onDurationChange)
-                        editing = false
+                        onEditingChanged(false)
                     },
                     enabled = duration != null,
+                    style = FitButtonStyle.Primary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FitButton(
+                    text = "Cancel entry",
+                    onClick = { onEditingChanged(false) },
                     style = FitButtonStyle.Secondary,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -471,7 +496,7 @@ private fun TimedDurationInput(
                     text = "Enter time manually",
                     onClick = {
                         secondsInput = (elapsed / 1_000L).toString()
-                        editing = true
+                        onEditingChanged(true)
                     },
                     style = FitButtonStyle.Secondary,
                     modifier = Modifier.fillMaxWidth()
@@ -485,7 +510,11 @@ internal val timedTargetPresets = listOf(1, 2, 5, 10)
 
 internal fun timedDisplayMs(elapsedMs: Long, targetMs: Long?): Long =
     if (targetMs == null || elapsedMs >= targetMs) elapsedMs.coerceAtLeast(0L)
-    else (targetMs - elapsedMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+    else {
+        val remaining = targetMs - elapsedMs.coerceAtLeast(0L)
+        // Do not show 0:00 while there is still a fraction of a second left.
+        (1L + (remaining - 1L) / 1_000L).coerceAtMost(Long.MAX_VALUE / 1_000L) * 1_000L
+    }
 
 internal fun adjustTimedTarget(targetMs: Long, deltaMs: Long): Long {
     val safeTarget = targetMs.coerceAtLeast(30_000L)
