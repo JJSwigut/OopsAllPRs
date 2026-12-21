@@ -416,6 +416,7 @@ private fun TimedDurationInput(
                 ) {
                     FitChip(
                         label = "Open",
+                        compact = true,
                         selected = target == null,
                         onClick = { if (target != null) onTimerTargetChange(null) },
                         modifier = Modifier.weight(1f)
@@ -424,6 +425,7 @@ private fun TimedDurationInput(
                         val duration = minutes * 60_000L
                         FitChip(
                             label = "${minutes}m",
+                            compact = true,
                             selected = target == duration,
                             onClick = { if (target != duration) onTimerTargetChange(duration) },
                             modifier = Modifier.weight(1f)

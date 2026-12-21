@@ -21,6 +21,7 @@ fun FitChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val haptics = FitTheme.haptics
     val shape = FitTheme.shapes.pillShape
@@ -41,7 +42,10 @@ fun FitChip(
         }
 
     Box(
-        modifier = decorated.padding(horizontal = FitTheme.spacing.lg, vertical = FitTheme.spacing.sm),
+        modifier = decorated.padding(
+            horizontal = if (compact) FitTheme.spacing.xs else FitTheme.spacing.lg,
+            vertical = FitTheme.spacing.sm
+        ),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(

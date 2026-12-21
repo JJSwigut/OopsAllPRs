@@ -781,11 +781,6 @@ private fun ActiveWorkoutBottomBar(
                     onSubtractTime = { onAdjustActiveRest(-15) },
                     onSkip = onSkipActiveRest
                 )
-                if (!rest.isComplete && state.editDraft == null && !state.isDiscardConfirmationVisible &&
-                    !state.isFinishConfirmationVisible && !showExerciseOverview
-                ) {
-                    FoundationTextAction("Activity during rest", onStartRecovery)
-                }
             }
 
             if (state.isDiscardConfirmationVisible) {
@@ -983,12 +978,26 @@ private fun ActiveWorkoutBottomBar(
                 )
             }
             if (state.canUndoLastSet) {
-                FitButton(
-                    text = "Undo last set",
-                    onClick = onUndoLastSet,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Secondary
-                )
+                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FitButton(
+                        text = "Undo last set",
+                        onClick = onUndoLastSet,
+                        modifier = Modifier.weight(1f),
+                        style = FitButtonStyle.Secondary
+                    )
+                    if (workout.activeRest?.isComplete == false) {
+                        FitButton(
+                            text = "Activity during rest",
+                            onClick = onStartRecovery,
+                            modifier = Modifier.weight(1.25f),
+                            style = FitButtonStyle.Secondary
+                        )
+                    }
+                }
             }
             if (canFinishWorkout) {
                 Row(
