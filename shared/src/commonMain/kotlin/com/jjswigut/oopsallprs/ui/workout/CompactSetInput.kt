@@ -12,6 +12,11 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -34,6 +39,8 @@ import com.jjswigut.oopsallprs.domain.model.WeightStepPreference
 import com.jjswigut.oopsallprs.domain.model.WeightUnit
 import com.jjswigut.oopsallprs.ds.component.FitButton
 import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
+import com.jjswigut.oopsallprs.ds.component.FitChip
+import com.jjswigut.oopsallprs.ds.haptic.HapticType
 import com.jjswigut.oopsallprs.ds.component.FitIconButton
 import com.jjswigut.oopsallprs.ds.component.FitSegmentedControl
 import com.jjswigut.oopsallprs.ds.component.FitTextField
@@ -165,6 +172,7 @@ fun CompactSetInput(
     onWeightInputChange: (MeasureInputUpdate<WeightKg>) -> Unit = {},
     onEffortChange: (MeasureInputUpdate<Effort>) -> Unit = {},
     onTimerToggle: () -> Unit = {},
+    onTimerTargetChange: (Long?) -> Unit = {},
     onLog: () -> Unit,
     weightUnit: WeightUnit = WeightUnit.KILOGRAMS,
     weightStepAmount: Double = weightStep(weightUnit),
@@ -232,6 +240,7 @@ fun CompactSetInput(
                         draft = draft,
                         onDurationChange = onDurationChange,
                         onTimerToggle = onTimerToggle,
+                        onTimerTargetChange = onTimerTargetChange,
                         showTimerControl = showTimerControl,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -358,20 +367,77 @@ private fun TimedDurationInput(
     draft: SetRowDraft,
     onDurationChange: (Long?) -> Unit,
     onTimerToggle: () -> Unit,
+    onTimerTargetChange: (Long?) -> Unit,
     showTimerControl: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val elapsed = draft.effectiveDurationMs() ?: 0L
+    val target = draft.timerTargetMs
+    val haptics = FitTheme.haptics
+    var notified by remember(draft.timerStartedAt, target) {
+        mutableStateOf(target != null && elapsed >= target)
+    }
+    LaunchedEffect(draft.isTimerRunning, elapsed, target) {
+        if (draft.isTimerRunning && target != null && elapsed >= target && !notified) {
+            notified = true
+            haptics.perform(HapticType.Success)
+        }
+    }
+    var editing by remember(draft.draftId) { mutableStateOf(false) }
+    var secondsInput by remember(draft.draftId) { mutableStateOf("") }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
-        NumericStepper(
-            label = "Time",
-            value = formatDurationMs(draft.effectiveDurationMs()),
-            onDecrease = { onDurationChange(nextDurationMs(draft.effectiveDurationMs(), -15_000L)) },
-            onIncrease = { onDurationChange(nextDurationMs(draft.effectiveDurationMs(), 15_000L)) },
-            keyboardType = KeyboardType.Number,
-            onTextChange = { raw -> parseDurationInput(raw)?.let(onDurationChange) },
-            modifier = Modifier.fillMaxWidth()
+        FoundationMutedText(if (target != null && elapsed < target) "Time remaining" else "Elapsed time")
+        FoundationText(
+            text = formatDurationMs(timedDisplayMs(elapsed, target)),
+            style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
         )
+        if (target != null && elapsed >= target) FoundationMutedText("Target reached")
         if (showTimerControl) {
+            if (!draft.isTimerRunning) {
+                FoundationMutedText("Timer target")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+                ) {
+                    FitChip(
+                        label = "Open",
+                        selected = target == null,
+                        onClick = { if (target != null) onTimerTargetChange(null) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    timedTargetPresets.forEach { minutes ->
+                        val duration = minutes * 60_000L
+                        FitChip(
+                            label = "${minutes}m",
+                            selected = target == duration,
+                            onClick = { if (target != duration) onTimerTargetChange(duration) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (target != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FitButton(
+                            text = "−30s",
+                            onClick = { onTimerTargetChange(adjustTimedTarget(target, -30_000L)) },
+                            enabled = target > 30_000L,
+                            style = FitButtonStyle.Secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FoundationMutedText(formatDurationMs(target), modifier = Modifier.weight(1f))
+                        FitButton(
+                            text = "+30s",
+                            onClick = { onTimerTargetChange(adjustTimedTarget(target, 30_000L)) },
+                            style = FitButtonStyle.Secondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
             FitButton(
                 text = if (draft.isTimerRunning) "Stop timer" else "Start timer",
                 onClick = onTimerToggle,
@@ -379,8 +445,59 @@ private fun TimedDurationInput(
                 style = FitButtonStyle.Secondary
             )
         }
+        if (!draft.isTimerRunning) {
+            if (editing) {
+                FitTextField(
+                    value = secondsInput,
+                    onValueChange = { secondsInput = it },
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Duration in seconds" },
+                    placeholder = "Seconds",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    selectAllOnFocus = true
+                )
+                val duration = parseTimedSeconds(secondsInput)
+                FitButton(
+                    text = "Apply duration",
+                    onClick = {
+                        duration?.let(onDurationChange)
+                        editing = false
+                    },
+                    enabled = duration != null,
+                    style = FitButtonStyle.Secondary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                FitButton(
+                    text = "Enter time manually",
+                    onClick = {
+                        secondsInput = (elapsed / 1_000L).toString()
+                        editing = true
+                    },
+                    style = FitButtonStyle.Secondary,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 }
+
+internal val timedTargetPresets = listOf(1, 2, 5, 10)
+
+internal fun timedDisplayMs(elapsedMs: Long, targetMs: Long?): Long =
+    if (targetMs == null || elapsedMs >= targetMs) elapsedMs.coerceAtLeast(0L)
+    else (targetMs - elapsedMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+
+internal fun adjustTimedTarget(targetMs: Long, deltaMs: Long): Long {
+    val safeTarget = targetMs.coerceAtLeast(30_000L)
+    return when {
+        deltaMs > 0 && safeTarget > Long.MAX_VALUE - deltaMs -> Long.MAX_VALUE
+        deltaMs < 0 && deltaMs < 30_000L - safeTarget -> 30_000L
+        else -> safeTarget + deltaMs
+    }.coerceAtLeast(30_000L)
+}
+
+internal fun parseTimedSeconds(raw: String): Long? =
+    raw.trim().toLongOrNull()?.takeIf { it > 0L && it <= Long.MAX_VALUE / 1_000L }?.times(1_000L)
 
 @Composable
 private fun NumericStepper(
