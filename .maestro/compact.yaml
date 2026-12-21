@@ -6,8 +6,19 @@ appId: ${APP_ID}
 - takeScreenshot: large-text
 - assertVisible: "Log set by voice"
 - assertVisible: "Finish workout"
-- assertVisible: "Edit"
+# Scroll the exercise overview independently of the pinned log controls.
+- runFlow:
+    when:
+      notVisible: "Edit"
+    commands:
+      - swipe:
+          start: "50%,27%"
+          end: "50%,6%"
+          duration: 500
+      - waitForAnimationToEnd
+- takeScreenshot: large-text-overview
 - tapOn: "Edit"
 - assertVisible: "Save changes"
 - takeScreenshot: large-text-edit
 - tapOn: "Cancel edit"
+- assertVisible: "Log set"
