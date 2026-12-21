@@ -2,6 +2,13 @@ insertActiveWorkout:
 INSERT OR REPLACE INTO active_workouts(id, started_at, routine_id, routine_snapshot_name, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
+updateActiveWorkout:
+UPDATE active_workouts
+SET started_at = :started_at, routine_id = :routine_id,
+    routine_snapshot_name = :routine_snapshot_name, status = :status,
+    created_at = :created_at, updated_at = :updated_at
+WHERE id = :id;
+
 selectActiveWorkout:
 SELECT * FROM active_workouts
 WHERE id = ?;

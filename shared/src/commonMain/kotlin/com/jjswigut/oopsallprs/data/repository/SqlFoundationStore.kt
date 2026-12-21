@@ -1271,33 +1271,65 @@ class SqlFoundationStore(
 
     private fun saveActiveWorkoutRows(workout: ActiveWorkout) {
         database.transaction {
-            workoutQueries.insertActiveWorkout(
-                id = workout.id.value,
-                started_at = workout.startedAt.toDbLong(),
-                routine_id = workout.routineId?.value,
-                routine_snapshot_name = workout.routineSnapshotName,
-                status = workout.status.name,
-                created_at = workout.createdAt.toDbLong(),
-                updated_at = workout.updatedAt.toDbLong()
-            )
-            workout.exercises.forEach { exercise ->
-                setQueries.insertActiveExerciseWithLoggingConfiguration(
-                    id = exercise.id.value,
-                    active_workout_id = exercise.activeWorkoutId.value,
-                    exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
-                    display_name_snapshot = exercise.reference.displayNameSnapshot,
-                    equipment_snapshot = exercise.reference.equipmentSnapshot,
-                    is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
-                    position = exercise.position.value.toLong(),
-                    logging_mode = exercise.reference.loggingMode.name,
-                    group_id = exercise.groupContext?.groupId?.value,
-                    group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
-                    group_label = exercise.groupContext?.label,
-                    group_rounds = exercise.groupContext?.rounds?.toLong(),
-                    rest_seconds = exercise.rest.durationSeconds.toLong(),
-                    rest_auto_start = exercise.rest.autoStart.toDbLong(),
-                    logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+            if (workoutQueries.selectActiveWorkout(workout.id.value).executeAsOneOrNull() == null) {
+                workoutQueries.insertActiveWorkout(
+                    id = workout.id.value,
+                    started_at = workout.startedAt.toDbLong(),
+                    routine_id = workout.routineId?.value,
+                    routine_snapshot_name = workout.routineSnapshotName,
+                    status = workout.status.name,
+                    created_at = workout.createdAt.toDbLong(),
+                    updated_at = workout.updatedAt.toDbLong()
                 )
+            } else {
+                workoutQueries.updateActiveWorkout(
+                    id = workout.id.value,
+                    started_at = workout.startedAt.toDbLong(),
+                    routine_id = workout.routineId?.value,
+                    routine_snapshot_name = workout.routineSnapshotName,
+                    status = workout.status.name,
+                    created_at = workout.createdAt.toDbLong(),
+                    updated_at = workout.updatedAt.toDbLong()
+                )
+            }
+            workout.exercises.forEach { exercise ->
+                if (setQueries.selectActiveExerciseById(exercise.id.value).executeAsOneOrNull() == null) {
+                    setQueries.insertActiveExerciseWithLoggingConfiguration(
+                        id = exercise.id.value,
+                        active_workout_id = exercise.activeWorkoutId.value,
+                        exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
+                        display_name_snapshot = exercise.reference.displayNameSnapshot,
+                        equipment_snapshot = exercise.reference.equipmentSnapshot,
+                        is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
+                        position = exercise.position.value.toLong(),
+                        logging_mode = exercise.reference.loggingMode.name,
+                        group_id = exercise.groupContext?.groupId?.value,
+                        group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
+                        group_label = exercise.groupContext?.label,
+                        group_rounds = exercise.groupContext?.rounds?.toLong(),
+                        rest_seconds = exercise.rest.durationSeconds.toLong(),
+                        rest_auto_start = exercise.rest.autoStart.toDbLong(),
+                        logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+                    )
+                } else {
+                    setQueries.updateActiveExerciseWithLoggingConfiguration(
+                        id = exercise.id.value,
+                        active_workout_id = exercise.activeWorkoutId.value,
+                        exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
+                        display_name_snapshot = exercise.reference.displayNameSnapshot,
+                        equipment_snapshot = exercise.reference.equipmentSnapshot,
+                        is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
+                        position = exercise.position.value.toLong(),
+                        logging_mode = exercise.reference.loggingMode.name,
+                        group_id = exercise.groupContext?.groupId?.value,
+                        group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
+                        group_label = exercise.groupContext?.label,
+                        group_rounds = exercise.groupContext?.rounds?.toLong(),
+                        rest_seconds = exercise.rest.durationSeconds.toLong(),
+                        rest_auto_start = exercise.rest.autoStart.toDbLong(),
+                        logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+                    )
+                }
                 exercise.sets.forEach { set -> setQueries.upsertSet(workout.id, set) }
             }
         }

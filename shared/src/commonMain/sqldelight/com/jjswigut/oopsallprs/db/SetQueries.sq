@@ -11,6 +11,27 @@ INSERT OR REPLACE INTO active_exercises(
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+selectActiveExerciseById:
+SELECT * FROM active_exercises WHERE id = ?;
+
+updateActiveExerciseWithLoggingConfiguration:
+UPDATE active_exercises
+SET active_workout_id = :active_workout_id,
+    exercise_catalog_id = :exercise_catalog_id,
+    display_name_snapshot = :display_name_snapshot,
+    equipment_snapshot = :equipment_snapshot,
+    is_bodyweight = :is_bodyweight,
+    position = :position,
+    logging_mode = :logging_mode,
+    group_id = :group_id,
+    group_position = :group_position,
+    group_label = :group_label,
+    group_rounds = :group_rounds,
+    rest_seconds = :rest_seconds,
+    rest_auto_start = :rest_auto_start,
+    logging_configuration_id = :logging_configuration_id
+WHERE id = :id;
+
 selectActiveExercises:
 SELECT * FROM active_exercises
 WHERE active_workout_id = ?
