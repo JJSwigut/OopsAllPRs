@@ -54,6 +54,29 @@ appId: ${APP_ID}
 - assertVisible: "Log set by voice"
 - assertVisible: "Undo last set"
 
+# Add a timed activity while the existing set is resting.
+- tapOn: "Activity during rest"
+- extendedWaitUntil:
+    visible: "Add Jump Rope"
+    timeout: 30000
+- tapOn: "Add Jump Rope"
+- extendedWaitUntil:
+    visible: "Start timer"
+    timeout: 30000
+- tapOn: "2m"
+- tapOn: "Start timer"
+- extendedWaitUntil:
+    visible: "1:[0-5][0-9]"
+    timeout: 20000
+- takeScreenshot: timed-jump-rope
+- tapOn: "Log and return"
+- extendedWaitUntil:
+    visible: "Bench Press"
+    timeout: 30000
+- assertVisible: "Rest"
+- assertVisible: "Log set by voice"
+- takeScreenshot: returned-to-rest
+
 # Leave the disposable repeat session and run a complete AI exchange using a
 # synthetic model response. Never send training data to an external provider.
 - tapOn: "Exercises"
