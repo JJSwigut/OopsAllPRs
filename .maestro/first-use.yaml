@@ -5,6 +5,23 @@ appId: ${APP_ID}
     timeout: 60000
 - assertNotVisible: ".*Repeat last workout.*"
 - takeScreenshot: fresh
+- tapOn: ".*Profile.*"
+- scrollUntilVisible:
+    element: ".*Show rest timer outside app.*"
+    direction: DOWN
+    visibilityPercentage: 90
+- takeScreenshot: rest-settings
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: ".*Rest sound.*"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertNotVisible: ".*Rest sound.*"
+- tapOn: "Train"
 - tapOn: "Start workout"
 - extendedWaitUntil:
     visible: ".*[Ee]xercise.*"

@@ -424,7 +424,7 @@ private fun BackupSetupDialog(
         BackupSetupStep.LOCATION -> BackupSetupContent(
             eyebrow = "Step 2 of 3",
             title = "Pick where the file lives",
-            body = "Android will ask where to save the backup file. You can choose cloud storage, local files, or another document provider.",
+            body = "Choose a folder on this device or in cloud storage for your backup file.",
             bullets = listOf(
                 "Use a cloud folder if you want the file available on another device.",
                 "Anyone with access to the file can read it."
