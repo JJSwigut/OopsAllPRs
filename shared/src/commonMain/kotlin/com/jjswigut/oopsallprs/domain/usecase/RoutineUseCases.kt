@@ -1,5 +1,6 @@
 package com.jjswigut.oopsallprs.domain.usecase
 
+import com.jjswigut.oopsallprs.domain.model.defaultRestConfiguration
 import com.jjswigut.oopsallprs.domain.model.CompletedWorkout
 import com.jjswigut.oopsallprs.domain.model.FinishWorkoutOutcome
 import com.jjswigut.oopsallprs.domain.model.FinishPostCommitWarning
@@ -88,9 +89,14 @@ class RoutineUseCases(
                 groupPosition = completedExercise.groupContext?.groupPosition,
                 groupRounds = completedExercise.groupContext?.rounds,
                 rest = completedExercise.rest.takeIf { it.durationSeconds > 0 }
-                    ?: RestConfiguration(
-                        durationSeconds = preferences?.defaultRestSeconds() ?: RestConfiguration.DEFAULT_SECONDS
-                    ),
+                    ?: run {
+                        val reference = when (val result = configurationManagement?.snapshotReference(completedExercise.exerciseCatalogId)) {
+                            is FoundationResult.Success -> result.value
+                            else -> null
+                        }
+                        val default = RestConfiguration(durationSeconds = preferences?.defaultRestSeconds() ?: RestConfiguration.DEFAULT_SECONDS)
+                        reference?.defaultRestConfiguration(default.durationSeconds) ?: default
+                    },
                 plannedSets = completedExercise.loggedSets.mapIndexed { index, set ->
                     RoutineSetTemplate(
                         id = newFoundationId("routine-set"),

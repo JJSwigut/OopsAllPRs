@@ -411,7 +411,7 @@ class SqlBackupRepository(
     private fun restoreUx(pkg: BackupPackage) {
         pkg.activeUxSession?.let { ux ->
             workoutQueries.upsertActiveWorkoutUxSession(
-                ux.activeWorkoutId, ux.focusedExerciseInstanceId, ux.focusedDraftId, ux.updatedAt
+                ux.activeWorkoutId, ux.focusedExerciseInstanceId, ux.focusedDraftId, ux.updatedAt, ux.recoveryOriginExerciseId
             )
         }
         pkg.activeSetDrafts.forEach { draft ->
@@ -419,7 +419,7 @@ class SqlBackupRepository(
                 draft.draftId, draft.activeWorkoutId, draft.exerciseInstanceId, draft.position.toLong(),
                 draft.setKind, draft.reps?.toLong(), draft.weightKg, draft.durationMs, draft.timerStartedAt,
                 draft.updatedAt, draft.captureConfigurationId, draft.distanceMeters,
-                draft.rpeTenths?.toLong(), draft.rir?.toLong(), draft.failureOutcome
+                draft.rpeTenths?.toLong(), draft.rir?.toLong(), draft.failureOutcome, draft.timerTargetMs
             )
         }
     }

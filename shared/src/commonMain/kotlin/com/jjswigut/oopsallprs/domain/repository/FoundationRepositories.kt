@@ -21,6 +21,7 @@ import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.LoggingConfiguration
 import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationId
+import com.jjswigut.oopsallprs.domain.model.OrderedPosition
 import com.jjswigut.oopsallprs.domain.model.PersonalRecord
 import com.jjswigut.oopsallprs.domain.model.PersistedSetDraft
 import com.jjswigut.oopsallprs.domain.model.ProgressPoint
@@ -65,6 +66,32 @@ interface ActiveWorkoutUxRepository {
     suspend fun saveUxSession(session: ActiveWorkoutUxSession): FoundationResult<ActiveWorkoutUxSession>
     suspend fun loadSetDrafts(activeWorkoutId: FoundationId): List<PersistedSetDraft>
     suspend fun saveSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft>
+    suspend fun beginRecoveryDraft(
+        session: ActiveWorkoutUxSession,
+        draft: PersistedSetDraft
+    ): FoundationResult<ActiveWorkoutUxSession> = when (val saved = saveSetDraft(draft)) {
+        is FoundationResult.Failure -> saved
+        is FoundationResult.Success -> saveUxSession(session)
+    }
+
+    suspend fun endRecoveryDraft(
+        workoutId: FoundationId,
+        exerciseId: FoundationId,
+        completed: Boolean,
+        now: Instant
+    ) {
+        val session = loadUxSession(workoutId) ?: return
+        val origin = session.recoveryOriginExerciseId ?: return
+        if (session.focusedExerciseInstanceId != exerciseId) return
+        val drafts = loadSetDrafts(workoutId)
+        val previous = drafts.firstOrNull { it.exerciseInstanceId == exerciseId && it.draftId != session.focusedDraftId }
+        clearExerciseDrafts(workoutId, exerciseId)
+        previous?.let {
+            saveSetDraft(if (completed) it.copy(position = OrderedPosition(it.position.value + 1)) else it)
+        }
+        saveUxSession(ActiveWorkoutUxSession(workoutId, origin, drafts.firstOrNull { it.exerciseInstanceId == origin }?.draftId, now))
+    }
+
     suspend fun clearExerciseDrafts(activeWorkoutId: FoundationId, exerciseInstanceId: FoundationId): FoundationResult<Unit>
     suspend fun clearWorkoutUx(activeWorkoutId: FoundationId, now: Instant): FoundationResult<Unit>
 }

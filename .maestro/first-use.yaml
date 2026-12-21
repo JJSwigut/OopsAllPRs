@@ -27,3 +27,25 @@ appId: ${APP_ID}
     visible: ".*[Ee]xercise.*"
     timeout: 30000
 - takeScreenshot: fresh-start
+# The suggested bike is available directly from the fresh workout.
+- extendedWaitUntil:
+    visible: "Add Stationary Bike"
+    timeout: 30000
+- tapOn: "Add Stationary Bike"
+- extendedWaitUntil:
+    visible: "Start timer"
+    timeout: 30000
+- tapOn: "5m"
+- tapOn: "Start timer"
+- extendedWaitUntil:
+    visible: "4:[0-5][0-9]"
+    timeout: 20000
+- takeScreenshot: bike-running
+- tapOn: "Stop timer"
+- assertVisible: "Restart timer"
+- takeScreenshot: bike-stopped
+- tapOn: "Log set"
+- extendedWaitUntil:
+    visible: "Undo last set"
+    timeout: 30000
+- takeScreenshot: bike-logged

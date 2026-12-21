@@ -63,6 +63,9 @@ fun ActiveWorkoutFlow(
     onDraftDistanceInputChange: (FoundationId, MeasureInputUpdate<Double>) -> Unit,
     onDraftEffortChange: (FoundationId, MeasureInputUpdate<Effort>) -> Unit,
     onDraftTimerToggle: (FoundationId) -> Unit,
+    onDraftTimerTargetChange: (FoundationId, Long?) -> Unit,
+    onStartRecovery: () -> Unit,
+    onCancelRecovery: () -> Unit,
     onBeginEditSet: (FoundationId) -> Unit,
     onEditRepsChange: (Int?) -> Unit,
     onEditWeightChange: (WeightKg?) -> Unit,
@@ -114,6 +117,26 @@ fun ActiveWorkoutFlow(
         while (true) {
             delay(1_000)
             onTimerTick()
+        }
+    }
+    val current = state.workout
+    current?.activeRecovery?.let { recovery ->
+        val activity = current.exerciseBlocks.firstOrNull { it.exerciseInstanceId == recovery.exerciseInstanceId }
+        val origin = current.exerciseBlocks.firstOrNull { it.exerciseInstanceId == recovery.originExerciseInstanceId }
+        if (activity != null && origin != null) {
+            RecoveryActivity(
+                activity = activity,
+                origin = origin.displayName,
+                rest = current.activeRest,
+                error = state.errorMessage,
+                onDurationChange = { onDraftDurationChange(activity.exerciseInstanceId, it) },
+                onTimerToggle = { onDraftTimerToggle(activity.exerciseInstanceId) },
+                onTargetChange = { onDraftTimerTargetChange(activity.exerciseInstanceId, it) },
+                onLog = { onLogSet(activity.exerciseInstanceId) },
+                onCancel = onCancelRecovery,
+                modifier = modifier
+            )
+            return
         }
     }
     val displayWeightStep = weightStepAmount
@@ -222,6 +245,8 @@ fun ActiveWorkoutFlow(
                 onDraftDistanceInputChange = onDraftDistanceInputChange,
                 onDraftEffortChange = onDraftEffortChange,
                 onDraftTimerToggle = onDraftTimerToggle,
+                onDraftTimerTargetChange = onDraftTimerTargetChange,
+                onStartRecovery = onStartRecovery,
                 onEditRepsChange = onEditRepsChange,
                 onEditWeightChange = onEditWeightChange,
                 onEditWeightInputChange = onEditWeightInputChange,
@@ -692,6 +717,8 @@ private fun ActiveWorkoutBottomBar(
     onDraftDistanceInputChange: (FoundationId, MeasureInputUpdate<Double>) -> Unit,
     onDraftEffortChange: (FoundationId, MeasureInputUpdate<Effort>) -> Unit,
     onDraftTimerToggle: (FoundationId) -> Unit,
+    onDraftTimerTargetChange: (FoundationId, Long?) -> Unit,
+    onStartRecovery: () -> Unit,
     onEditRepsChange: (Int?) -> Unit,
     onEditWeightChange: (WeightKg?) -> Unit,
     onEditWeightInputChange: (MeasureInputUpdate<WeightKg>) -> Unit,
@@ -830,6 +857,7 @@ private fun ActiveWorkoutBottomBar(
                     onLog = onSaveEditedSet,
                     weightUnit = weightUnit,
                     weightStepAmount = weightStepAmount,
+                    showTimerControl = false,
                     actionLabel = "Save changes",
                     pendingLabel = "Saving..."
                 )
@@ -928,6 +956,7 @@ private fun ActiveWorkoutBottomBar(
                         onFocusExercise(block.exerciseInstanceId)
                         onDraftEffortChange(block.exerciseInstanceId, it)
                     },
+                    onTimerTargetChange = { onDraftTimerTargetChange(block.exerciseInstanceId, it) },
                     onTimerToggle = {
                         onFocusExercise(block.exerciseInstanceId)
                         onDraftTimerToggle(block.exerciseInstanceId)
@@ -949,12 +978,26 @@ private fun ActiveWorkoutBottomBar(
                 )
             }
             if (state.canUndoLastSet) {
-                FitButton(
-                    text = "Undo last set",
-                    onClick = onUndoLastSet,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Secondary
-                )
+                    horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FitButton(
+                        text = "Undo last set",
+                        onClick = onUndoLastSet,
+                        modifier = Modifier.weight(1f),
+                        style = FitButtonStyle.Secondary
+                    )
+                    if (workout.activeRest?.isComplete == false) {
+                        FitButton(
+                            text = "Activity during rest",
+                            onClick = onStartRecovery,
+                            modifier = Modifier.weight(1.25f),
+                            style = FitButtonStyle.Secondary
+                        )
+                    }
+                }
             }
             if (canFinishWorkout) {
                 Row(
@@ -992,6 +1035,54 @@ private data class LoadCalculatorTarget(
     val exerciseName: String,
     val kind: LoadCalculatorKind
 )
+
+@Composable
+private fun RecoveryActivity(
+    activity: ExerciseBlockState,
+    origin: String,
+    rest: ActiveRestTimerView?,
+    error: String?,
+    onDurationChange: (Long?) -> Unit,
+    onTimerToggle: () -> Unit,
+    onTargetChange: (Long?) -> Unit,
+    onLog: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md, Alignment.Bottom)
+    ) {
+        FoundationText(activity.displayName, style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
+        FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
+            val remaining = rest?.takeUnless { it.isComplete }?.let { formatRest(it.remainingMillis) }
+            FoundationText(if (remaining == null) "$origin · Rest complete" else "$origin · Rest $remaining")
+            FoundationMutedText("Log this activity to return to your next set.")
+        }
+        FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
+            Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+                SetRow(
+                    draft = activity.draft,
+                    onRepsChange = {},
+                    onWeightChange = {},
+                    onDurationChange = onDurationChange,
+                    onTimerToggle = onTimerToggle,
+                    onTimerTargetChange = onTargetChange,
+                    onLog = onLog,
+                    actionLabel = "Log and return"
+                )
+                error?.let { FoundationText(it, style = FitTheme.type.caption.copy(color = FitTheme.colors.danger)) }
+                FitButton(
+                    text = "Cancel activity",
+                    enabled = !activity.draft.isPending,
+                    onClick = onCancel,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = FitButtonStyle.Secondary
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun RestTimerPanel(

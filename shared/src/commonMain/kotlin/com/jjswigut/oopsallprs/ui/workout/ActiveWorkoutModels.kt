@@ -34,6 +34,7 @@ data class ActiveWorkoutView(
     val primaryAction: ActiveWorkoutPrimaryAction,
     val focus: ActiveWorkoutFocus? = null,
     val activeRest: ActiveRestTimerView? = null,
+    val activeRecovery: ActiveRecoveryView? = null,
     val errorMessage: String? = null
 )
 
@@ -43,6 +44,11 @@ enum class ActiveWorkoutPrimaryAction {
     RETRY_FAILED_SET,
     RESUME_DRAFT
 }
+
+data class ActiveRecoveryView(
+    val exerciseInstanceId: FoundationId,
+    val originExerciseInstanceId: FoundationId
+)
 
 data class MeasureInputUpdate<T>(
     val rawValue: String,
@@ -113,6 +119,7 @@ data class SetRowDraft(
     val effortInput: String? = null,
     val timerStartedAt: Instant? = null,
     val previewDurationMs: Long? = null,
+    val timerTargetMs: Long? = null,
     val isPending: Boolean = false,
     val inputError: String? = null,
     val inlineError: String? = null,
@@ -121,6 +128,14 @@ data class SetRowDraft(
     val isTimerRunning: Boolean = timerStartedAt != null
 
     fun effectiveDurationMs(): Long? = previewDurationMs ?: durationMs
+
+    // A selected preset can be logged directly. Once started, always log measured time.
+    val unstartedTarget: Long?
+        get() = timerTargetMs?.takeIf { !isTimerRunning && (durationMs ?: 0L) == 0L }
+
+    fun durationAt(now: Instant): Long? = timerStartedAt?.let {
+        (durationMs ?: 0L) + (now.toEpochMilliseconds() - it.toEpochMilliseconds()).coerceAtLeast(0L)
+    } ?: durationMs
 }
 
 data class LoggedSetRow(

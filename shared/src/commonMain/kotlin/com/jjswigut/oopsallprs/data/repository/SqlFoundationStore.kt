@@ -246,6 +246,9 @@ class SqlFoundationStore(
             ?.let { requireNotNull(it.toLoggingConfigurationOrNull(strict = true)) }
 
     override suspend fun loggingConfiguration(id: LoggingConfigurationId): LoggingConfiguration? =
+        readLoggingConfiguration(id)
+
+    private fun readLoggingConfiguration(id: LoggingConfigurationId): LoggingConfiguration? =
         loggingConfigurationQueries.selectLoggingConfiguration(id.value).executeAsOneOrNull()
             ?.toLoggingConfigurationOrNull()
 
@@ -599,11 +602,14 @@ class SqlFoundationStore(
     override suspend fun loadUxSession(activeWorkoutId: FoundationId): ActiveWorkoutUxSession? =
         workoutQueries.selectActiveWorkoutUxSession(activeWorkoutId.value).executeAsOneOrNull()?.toActiveWorkoutUxSession()
 
-    override suspend fun saveUxSession(session: ActiveWorkoutUxSession): FoundationResult<ActiveWorkoutUxSession> {
+    override suspend fun saveUxSession(session: ActiveWorkoutUxSession) = writeUxSession(session)
+
+    private fun writeUxSession(session: ActiveWorkoutUxSession): FoundationResult<ActiveWorkoutUxSession> {
         workoutQueries.upsertActiveWorkoutUxSession(
             active_workout_id = session.activeWorkoutId.value,
             focused_exercise_instance_id = session.focusedExerciseInstanceId?.value,
             focused_draft_id = session.focusedDraftId?.value,
+            recovery_origin_exercise_id = session.recoveryOriginExerciseId?.value,
             updated_at = session.updatedAt.toDbLong()
         )
         return foundationSuccess(session)
@@ -612,8 +618,41 @@ class SqlFoundationStore(
     override suspend fun loadSetDrafts(activeWorkoutId: FoundationId): List<PersistedSetDraft> =
         workoutQueries.selectActiveSetDrafts(activeWorkoutId.value).executeAsList().mapNotNull { it.toPersistedSetDraftOrNull() }
 
-    override suspend fun saveSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft> {
-        if (loggingConfiguration(draft.captureConfigurationId) == null) {
+    override suspend fun beginRecoveryDraft(
+        session: ActiveWorkoutUxSession,
+        draft: PersistedSetDraft
+    ): FoundationResult<ActiveWorkoutUxSession> = database.transactionWithResult {
+        when (val saved = writeSetDraft(draft)) {
+            is FoundationResult.Failure -> saved
+            is FoundationResult.Success -> writeUxSession(session)
+        }
+    }
+
+    override suspend fun endRecoveryDraft(workoutId: FoundationId, exerciseId: FoundationId, completed: Boolean, now: Instant) {
+        database.transaction { closeRecovery(workoutId, exerciseId, completed, now) }
+    }
+
+    // A confirmed interval and the return to its lift must survive process death together.
+    private fun closeRecovery(workoutId: FoundationId, exerciseId: FoundationId, completed: Boolean, now: Instant) {
+        val session = workoutQueries.selectActiveWorkoutUxSession(workoutId.value).executeAsOneOrNull() ?: return
+        val origin = session.recovery_origin_exercise_id ?: return
+        if (session.focused_exercise_instance_id != exerciseId.value) return
+        val draftId = session.focused_draft_id ?: return
+        workoutQueries.deleteRecoveryDraft(workoutId.value, exerciseId.value, draftId)
+        if (completed) {
+            workoutQueries.advanceSuspendedDraft(workoutId.value, exerciseId.value)
+        } else {
+            workoutQueries.deleteEmptyRecoveryExercise(workoutId.value, exerciseId.value)
+        }
+        val liftDraft = workoutQueries.selectActiveSetDrafts(workoutId.value).executeAsList()
+            .firstOrNull { it.exercise_instance_id == origin }
+        workoutQueries.upsertActiveWorkoutUxSession(workoutId.value, origin, liftDraft?.draft_id, now.toDbLong(), null)
+    }
+
+    override suspend fun saveSetDraft(draft: PersistedSetDraft) = writeSetDraft(draft)
+
+    private fun writeSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft> {
+        if (readLoggingConfiguration(draft.captureConfigurationId) == null) {
             return foundationFailure(
                 FoundationError.Validation("Unknown or malformed logging configuration: ${draft.captureConfigurationId}")
             )
@@ -628,6 +667,7 @@ class SqlFoundationStore(
             weight_kg = draft.weight?.value,
             duration_ms = draft.durationMs,
             timer_started_at = draft.timerStartedAt?.toDbLong(),
+            timer_target_ms = draft.timerTargetMs,
             updated_at = draft.updatedAt.toDbLong(),
             logging_configuration_id = draft.captureConfigurationId.value,
             distance_m = draft.distanceMeters,
@@ -691,6 +731,7 @@ class SqlFoundationStore(
             position = set.position.value.toLong()
         )
         setQueries.upsertSet(workoutId, set)
+        closeRecovery(workoutId, set.exerciseInstanceId, completed = true, now = set.updatedAt)
         workoutQueries.updateWorkoutStatus(WorkoutStatus.ACTIVE.name, set.updatedAt.toDbLong(), workoutId.value)
         foundationSuccess(set)
     }
@@ -1233,33 +1274,65 @@ class SqlFoundationStore(
 
     private fun saveActiveWorkoutRows(workout: ActiveWorkout) {
         database.transaction {
-            workoutQueries.insertActiveWorkout(
-                id = workout.id.value,
-                started_at = workout.startedAt.toDbLong(),
-                routine_id = workout.routineId?.value,
-                routine_snapshot_name = workout.routineSnapshotName,
-                status = workout.status.name,
-                created_at = workout.createdAt.toDbLong(),
-                updated_at = workout.updatedAt.toDbLong()
-            )
-            workout.exercises.forEach { exercise ->
-                setQueries.insertActiveExerciseWithLoggingConfiguration(
-                    id = exercise.id.value,
-                    active_workout_id = exercise.activeWorkoutId.value,
-                    exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
-                    display_name_snapshot = exercise.reference.displayNameSnapshot,
-                    equipment_snapshot = exercise.reference.equipmentSnapshot,
-                    is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
-                    position = exercise.position.value.toLong(),
-                    logging_mode = exercise.reference.loggingMode.name,
-                    group_id = exercise.groupContext?.groupId?.value,
-                    group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
-                    group_label = exercise.groupContext?.label,
-                    group_rounds = exercise.groupContext?.rounds?.toLong(),
-                    rest_seconds = exercise.rest.durationSeconds.toLong(),
-                    rest_auto_start = exercise.rest.autoStart.toDbLong(),
-                    logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+            if (workoutQueries.selectActiveWorkout(workout.id.value).executeAsOneOrNull() == null) {
+                workoutQueries.insertActiveWorkout(
+                    id = workout.id.value,
+                    started_at = workout.startedAt.toDbLong(),
+                    routine_id = workout.routineId?.value,
+                    routine_snapshot_name = workout.routineSnapshotName,
+                    status = workout.status.name,
+                    created_at = workout.createdAt.toDbLong(),
+                    updated_at = workout.updatedAt.toDbLong()
                 )
+            } else {
+                workoutQueries.updateActiveWorkout(
+                    id = workout.id.value,
+                    started_at = workout.startedAt.toDbLong(),
+                    routine_id = workout.routineId?.value,
+                    routine_snapshot_name = workout.routineSnapshotName,
+                    status = workout.status.name,
+                    created_at = workout.createdAt.toDbLong(),
+                    updated_at = workout.updatedAt.toDbLong()
+                )
+            }
+            workout.exercises.forEach { exercise ->
+                if (setQueries.selectActiveExerciseById(exercise.id.value).executeAsOneOrNull() == null) {
+                    setQueries.insertActiveExerciseWithLoggingConfiguration(
+                        id = exercise.id.value,
+                        active_workout_id = exercise.activeWorkoutId.value,
+                        exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
+                        display_name_snapshot = exercise.reference.displayNameSnapshot,
+                        equipment_snapshot = exercise.reference.equipmentSnapshot,
+                        is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
+                        position = exercise.position.value.toLong(),
+                        logging_mode = exercise.reference.loggingMode.name,
+                        group_id = exercise.groupContext?.groupId?.value,
+                        group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
+                        group_label = exercise.groupContext?.label,
+                        group_rounds = exercise.groupContext?.rounds?.toLong(),
+                        rest_seconds = exercise.rest.durationSeconds.toLong(),
+                        rest_auto_start = exercise.rest.autoStart.toDbLong(),
+                        logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+                    )
+                } else {
+                    setQueries.updateActiveExerciseWithLoggingConfiguration(
+                        id = exercise.id.value,
+                        active_workout_id = exercise.activeWorkoutId.value,
+                        exercise_catalog_id = exercise.reference.exerciseCatalogId.value,
+                        display_name_snapshot = exercise.reference.displayNameSnapshot,
+                        equipment_snapshot = exercise.reference.equipmentSnapshot,
+                        is_bodyweight = exercise.reference.isBodyweight.toDbLong(),
+                        position = exercise.position.value.toLong(),
+                        logging_mode = exercise.reference.loggingMode.name,
+                        group_id = exercise.groupContext?.groupId?.value,
+                        group_position = exercise.groupContext?.groupPosition?.value?.toLong(),
+                        group_label = exercise.groupContext?.label,
+                        group_rounds = exercise.groupContext?.rounds?.toLong(),
+                        rest_seconds = exercise.rest.durationSeconds.toLong(),
+                        rest_auto_start = exercise.rest.autoStart.toDbLong(),
+                        logging_configuration_id = exercise.resolvedLoggingConfiguration.configuration.id.value
+                    )
+                }
                 exercise.sets.forEach { set -> setQueries.upsertSet(workout.id, set) }
             }
         }
@@ -1452,6 +1525,7 @@ class SqlFoundationStore(
             activeWorkoutId = FoundationId(active_workout_id),
             focusedExerciseInstanceId = focused_exercise_instance_id?.let(::FoundationId),
             focusedDraftId = focused_draft_id?.let(::FoundationId),
+            recoveryOriginExerciseId = recovery_origin_exercise_id?.let(::FoundationId),
             updatedAt = updated_at.toInstant()
         )
 
@@ -1471,6 +1545,7 @@ class SqlFoundationStore(
             weight = weight_kg?.let(::WeightKg),
             durationMs = duration_ms,
             timerStartedAt = timer_started_at?.toInstant(),
+            timerTargetMs = timer_target_ms,
             updatedAt = updated_at.toInstant(),
             captureConfigurationId = configuration.id,
             distanceMeters = distance_m,

@@ -145,6 +145,11 @@ internal object BackupPackageValidator {
         }
         pkg.activeUxSession?.let { ux ->
             ux.toDomain()
+            ux.recoveryOriginExerciseId?.let { origin ->
+                require(origin in activeExerciseIds && ux.focusedExerciseInstanceId != null && origin != ux.focusedExerciseInstanceId) {
+                    "Active recovery references an invalid exercise"
+                }
+            }
             require(ux.activeWorkoutId == active?.id) { "Active UX state references an unknown workout" }
             require(ux.focusedExerciseInstanceId == null || ux.focusedExerciseInstanceId in activeExerciseIds) {
                 "Active UX state references an unknown exercise"
@@ -153,6 +158,7 @@ internal object BackupPackageValidator {
         requireUnique(pkg.activeSetDrafts.map { it.draftId }, "draft IDs")
         pkg.activeSetDrafts.forEach { draft ->
             draft.toDomain()
+            require(draft.timerTargetMs == null || draft.timerTargetMs > 0L) { "Invalid timer target" }
             require(draft.activeWorkoutId == active?.id) { "Draft ${draft.draftId} references an unknown workout" }
             require(draft.exerciseInstanceId in activeExerciseIds) { "Draft ${draft.draftId} references an unknown exercise" }
             require(draft.captureConfigurationId in configurations) {

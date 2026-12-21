@@ -15,6 +15,7 @@ import com.jjswigut.oopsallprs.domain.model.PersistedSetDraft
 import com.jjswigut.oopsallprs.domain.model.RestConfiguration
 import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.WeightKg
+import com.jjswigut.oopsallprs.domain.model.defaultRestConfiguration
 import com.jjswigut.oopsallprs.domain.model.foundationFailure
 import com.jjswigut.oopsallprs.domain.model.foundationSuccess
 import com.jjswigut.oopsallprs.domain.model.newFoundationId
@@ -73,7 +74,7 @@ class SetLoggingUseCases(
             activeWorkoutId = activeWorkoutId,
             reference = reference,
             position = OrderedPosition(workout.exercises.size),
-            rest = RestConfiguration(durationSeconds = preferences?.defaultRestSeconds() ?: RestConfiguration.DEFAULT_SECONDS)
+            rest = reference.defaultRestConfiguration(preferences?.defaultRestSeconds() ?: RestConfiguration.DEFAULT_SECONDS)
         )
         val updated = workout.copy(exercises = workout.exercises + exercise, updatedAt = now)
         return when (val saved = workouts.saveActiveWorkout(updated)) {

@@ -9,6 +9,7 @@ import com.jjswigut.oopsallprs.domain.model.LoggingConfiguration
 import com.jjswigut.oopsallprs.domain.model.ExerciseSeedImport
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.LegacyLoggingConfigurations
+import com.jjswigut.oopsallprs.domain.model.conditioningExerciseNamesForSearch
 import com.jjswigut.oopsallprs.domain.model.canonicalExerciseName
 import com.jjswigut.oopsallprs.domain.model.foundationFailure
 import com.jjswigut.oopsallprs.domain.model.foundationSuccess
@@ -44,7 +45,12 @@ class ExerciseCatalogUseCases(
         val results = if (trimmed.isEmpty()) {
             exercises.all()
         } else {
-            exercises.search(trimmed)
+            val direct = exercises.search(trimmed)
+            val aliasNames = conditioningExerciseNamesForSearch(trimmed)
+            if (aliasNames.isEmpty()) direct else {
+                val aliases = exercises.all().filter { it.canonicalName in aliasNames }
+                (direct + aliases).distinctBy { it.id }.sortedBy { it.displayName }
+            }
         }
         return results.take(limit)
     }
@@ -153,16 +159,16 @@ class ExerciseCatalogUseCases(
     suspend fun ensureSeeded(csv: String): FoundationResult<ExerciseSeedImport?> {
         val existing = exercises.all().associateBy { it.canonicalName }
         val seedRows = ExerciseCsvParser.parse(csv).acceptedRows
-        val hasMissingSeedRows = seedRows.any { it.canonicalName !in existing }
+        val missingSeedNames = seedRows.filter { it.canonicalName !in existing }.map { it.canonicalName }.toSet()
         val upgradedBandNames = seedRows.filter { row ->
             val item = existing[row.canonicalName]
             row.usesOptionalBandLoad() && item != null && !item.isUserCreated &&
                 item.defaultLoggingConfiguration.id == LegacyLoggingConfigurations.weighted.id
         }.map { it.canonicalName }.toSet()
-        if (existing.isNotEmpty() && !hasMissingSeedRows && upgradedBandNames.isEmpty()) {
+        if (existing.isNotEmpty() && missingSeedNames.isEmpty() && upgradedBandNames.isEmpty()) {
             return foundationSuccess(null)
         }
-        val onlyCanonicalNames = upgradedBandNames.takeIf { existing.isNotEmpty() && !hasMissingSeedRows }
+        val onlyCanonicalNames = (missingSeedNames + upgradedBandNames).takeIf { existing.isNotEmpty() }
         return when (val result = ExerciseSeedIngestion(exercises).ingest(
             csv, onlyCanonicalNames = onlyCanonicalNames, loggingDefaultsOnly = upgradedBandNames
         )) {

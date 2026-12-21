@@ -180,7 +180,10 @@ data class ActiveWorkoutUxSessionDto(
     val activeWorkoutId: String,
     val focusedExerciseInstanceId: String?,
     val focusedDraftId: String?,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val recoveryOriginExerciseId: String? = null
 )
 
 @Serializable
@@ -199,7 +202,10 @@ data class PersistedSetDraftDto(
     val distanceMeters: Double?,
     val rpeTenths: Int?,
     val rir: Int?,
-    val failureOutcome: String?
+    val failureOutcome: String?,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val timerTargetMs: Long? = null
 )
 
 @Serializable

@@ -2,6 +2,13 @@ insertActiveWorkout:
 INSERT OR REPLACE INTO active_workouts(id, started_at, routine_id, routine_snapshot_name, status, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
+updateActiveWorkout:
+UPDATE active_workouts
+SET started_at = :started_at, routine_id = :routine_id,
+    routine_snapshot_name = :routine_snapshot_name, status = :status,
+    created_at = :created_at, updated_at = :updated_at
+WHERE id = :id;
+
 selectActiveWorkout:
 SELECT * FROM active_workouts
 WHERE id = ?;
@@ -34,8 +41,8 @@ DELETE FROM active_session_state
 WHERE singleton_id = 1;
 
 upsertActiveWorkoutUxSession:
-INSERT OR REPLACE INTO active_workout_ux_sessions(active_workout_id, focused_exercise_instance_id, focused_draft_id, updated_at)
-VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO active_workout_ux_sessions(active_workout_id, focused_exercise_instance_id, focused_draft_id, updated_at, recovery_origin_exercise_id)
+VALUES (?, ?, ?, ?, ?);
 
 selectActiveWorkoutUxSession:
 SELECT * FROM active_workout_ux_sessions
@@ -49,14 +56,28 @@ upsertActiveSetDraftWithLoggingConfiguration:
 INSERT OR REPLACE INTO active_set_drafts(
     draft_id, active_workout_id, exercise_instance_id, position, set_kind, reps,
     weight_kg, duration_ms, timer_started_at, updated_at,
-    logging_configuration_id, distance_m, rpe_tenths, rir, failure_outcome
+    logging_configuration_id, distance_m, rpe_tenths, rir, failure_outcome, timer_target_ms
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 selectActiveSetDrafts:
 SELECT * FROM active_set_drafts
 WHERE active_workout_id = ?
 ORDER BY exercise_instance_id ASC, position ASC;
+
+deleteRecoveryDraft:
+DELETE FROM active_set_drafts
+WHERE active_workout_id = ? AND exercise_instance_id = ? AND draft_id = ?;
+
+advanceSuspendedDraft:
+UPDATE active_set_drafts SET position = position + 1
+WHERE active_workout_id = ? AND exercise_instance_id = ?;
+
+deleteEmptyRecoveryExercise:
+DELETE FROM active_exercises
+WHERE active_workout_id = ? AND id = ?
+AND NOT EXISTS (SELECT 1 FROM active_set_drafts WHERE exercise_instance_id = active_exercises.id)
+AND NOT EXISTS (SELECT 1 FROM exercise_sets WHERE exercise_instance_id = active_exercises.id);
 
 clearActiveExerciseDrafts:
 DELETE FROM active_set_drafts

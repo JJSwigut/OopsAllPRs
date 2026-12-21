@@ -281,6 +281,15 @@ fun AppShell(
                             scope.launch { appState.exercisePicker.open(activeWorkoutId) }
                         }
                     },
+                    onStartRecovery = {
+                        activeWorkoutState.workout?.workoutId?.let { id ->
+                            scope.launch { appState.exercisePicker.open(id, duringRest = true) }
+                        }
+                    },
+                    onCancelRecovery = { scope.launch { appState.activeWorkout.cancelActiveRecovery() } },
+                    onDraftTimerTargetChange = { exerciseId, target ->
+                        scope.launch { appState.activeWorkout.updateDraftTimerTarget(exerciseId, target) }
+                    },
                     onLogSet = { exerciseId ->
                         scope.launch {
                             when (appState.activeWorkout.confirmDraft(exerciseId)) {
