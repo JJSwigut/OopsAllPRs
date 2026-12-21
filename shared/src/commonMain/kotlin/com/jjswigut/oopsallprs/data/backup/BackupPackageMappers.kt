@@ -255,11 +255,11 @@ internal fun ActiveSessionDto.toDomain() = ActiveSessionState(
     restStartedAt?.toBackupInstant(), restOriginSetId?.let(::FoundationId), lastOpenedRoute, updatedAt.toBackupInstant()
 )
 internal fun ActiveWorkoutUxSession.toDto() = ActiveWorkoutUxSessionDto(
-    activeWorkoutId.value, focusedExerciseInstanceId?.value, focusedDraftId?.value, updatedAt.toBackupMillis()
+    activeWorkoutId.value, focusedExerciseInstanceId?.value, focusedDraftId?.value, updatedAt.toBackupMillis(), recoveryOriginExerciseId?.value
 )
 internal fun ActiveWorkoutUxSessionDto.toDomain() = ActiveWorkoutUxSession(
     FoundationId(activeWorkoutId), focusedExerciseInstanceId?.let(::FoundationId), focusedDraftId?.let(::FoundationId),
-    updatedAt.toBackupInstant()
+    updatedAt.toBackupInstant(), recoveryOriginExerciseId?.let(::FoundationId)
 )
 
 internal fun PersistedSetDraft.toDto(): PersistedSetDraftDto {
@@ -267,14 +267,14 @@ internal fun PersistedSetDraft.toDto(): PersistedSetDraftDto {
     return PersistedSetDraftDto(
         draftId.value, activeWorkoutId.value, exerciseInstanceId.value, position.value, setKind.name, reps,
         weight?.value, durationMs, timerStartedAt?.toBackupMillis(), updatedAt.toBackupMillis(),
-        captureConfigurationId.value, distanceMeters, effort.first, effort.second, effort.third
+        captureConfigurationId.value, distanceMeters, effort.first, effort.second, effort.third, timerTargetMs
     )
 }
 internal fun PersistedSetDraftDto.toDomain() = PersistedSetDraft(
     FoundationId(draftId), FoundationId(activeWorkoutId), FoundationId(exerciseInstanceId), OrderedPosition(position),
     SetKind.valueOf(setKind), reps, weightKg?.let(::WeightKg), durationMs, timerStartedAt?.toBackupInstant(),
     updatedAt.toBackupInstant(), LoggingConfigurationId(captureConfigurationId), distanceMeters,
-    effort(rpeTenths, rir, failureOutcome)
+    effort(rpeTenths, rir, failureOutcome), timerTargetMs
 )
 
 private fun EffortTarget?.toFields(): Triple<String?, Int?, Int?> = when (this) {

@@ -604,6 +604,7 @@ class SqlFoundationStore(
             active_workout_id = session.activeWorkoutId.value,
             focused_exercise_instance_id = session.focusedExerciseInstanceId?.value,
             focused_draft_id = session.focusedDraftId?.value,
+            recovery_origin_exercise_id = session.recoveryOriginExerciseId?.value,
             updated_at = session.updatedAt.toDbLong()
         )
         return foundationSuccess(session)
@@ -628,6 +629,7 @@ class SqlFoundationStore(
             weight_kg = draft.weight?.value,
             duration_ms = draft.durationMs,
             timer_started_at = draft.timerStartedAt?.toDbLong(),
+            timer_target_ms = draft.timerTargetMs,
             updated_at = draft.updatedAt.toDbLong(),
             logging_configuration_id = draft.captureConfigurationId.value,
             distance_m = draft.distanceMeters,
@@ -1452,6 +1454,7 @@ class SqlFoundationStore(
             activeWorkoutId = FoundationId(active_workout_id),
             focusedExerciseInstanceId = focused_exercise_instance_id?.let(::FoundationId),
             focusedDraftId = focused_draft_id?.let(::FoundationId),
+            recoveryOriginExerciseId = recovery_origin_exercise_id?.let(::FoundationId),
             updatedAt = updated_at.toInstant()
         )
 
@@ -1471,6 +1474,7 @@ class SqlFoundationStore(
             weight = weight_kg?.let(::WeightKg),
             durationMs = duration_ms,
             timerStartedAt = timer_started_at?.toInstant(),
+            timerTargetMs = timer_target_ms,
             updatedAt = updated_at.toInstant(),
             captureConfigurationId = configuration.id,
             distanceMeters = distance_m,

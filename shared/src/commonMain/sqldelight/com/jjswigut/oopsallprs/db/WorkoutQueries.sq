@@ -34,8 +34,8 @@ DELETE FROM active_session_state
 WHERE singleton_id = 1;
 
 upsertActiveWorkoutUxSession:
-INSERT OR REPLACE INTO active_workout_ux_sessions(active_workout_id, focused_exercise_instance_id, focused_draft_id, updated_at)
-VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO active_workout_ux_sessions(active_workout_id, focused_exercise_instance_id, focused_draft_id, updated_at, recovery_origin_exercise_id)
+VALUES (?, ?, ?, ?, ?);
 
 selectActiveWorkoutUxSession:
 SELECT * FROM active_workout_ux_sessions
@@ -49,9 +49,9 @@ upsertActiveSetDraftWithLoggingConfiguration:
 INSERT OR REPLACE INTO active_set_drafts(
     draft_id, active_workout_id, exercise_instance_id, position, set_kind, reps,
     weight_kg, duration_ms, timer_started_at, updated_at,
-    logging_configuration_id, distance_m, rpe_tenths, rir, failure_outcome
+    logging_configuration_id, distance_m, rpe_tenths, rir, failure_outcome, timer_target_ms
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 selectActiveSetDrafts:
 SELECT * FROM active_set_drafts

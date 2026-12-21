@@ -6,7 +6,8 @@ data class ActiveWorkoutUxSession(
     val activeWorkoutId: FoundationId,
     val focusedExerciseInstanceId: FoundationId?,
     val focusedDraftId: FoundationId?,
-    val updatedAt: Instant
+    val updatedAt: Instant,
+    val recoveryOriginExerciseId: FoundationId? = null
 )
 
 data class PersistedSetDraft(
@@ -24,7 +25,8 @@ data class PersistedSetDraft(
         .toLegacyLoggingConfiguration(hasLegacyLoad = setKind == SetKind.BODYWEIGHT && weight != null)
         .id,
     val distanceMeters: Double? = null,
-    val observedEffort: Effort? = null
+    val observedEffort: Effort? = null,
+    val timerTargetMs: Long? = null
 )
 
 enum class ActivePrFeedbackKind {
