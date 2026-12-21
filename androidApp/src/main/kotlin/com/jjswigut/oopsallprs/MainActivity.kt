@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
         fullAccessBillingHandoff = FullAccessBillingHandoff(this)
         workoutVoiceInput = AndroidWorkoutVoiceInput(this)
         val restNotificationScheduler = RestNotificationScheduler(this)
+        val aiWorkoutFiles = AndroidAiWorkoutFiles(this)
 
         setContent {
             App(
@@ -38,7 +39,8 @@ class MainActivity : ComponentActivity() {
                 restAlertScheduler = restNotificationScheduler,
                 activeWorkoutOpenRequest = activeWorkoutOpenRequest,
                 developerToolsEnabled = BuildConfig.DEBUG,
-                workoutVoiceInput = workoutVoiceInput
+                workoutVoiceInput = workoutVoiceInput,
+                aiWorkoutFiles = aiWorkoutFiles
             )
         }
     }

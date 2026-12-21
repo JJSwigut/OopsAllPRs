@@ -18,6 +18,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@style/AppTheme"
         android:label="${appLabel}">
+        <provider
+            android:name="com.jjswigut.oopsallprs.AiWorkoutFileProvider"
+            android:authorities="${applicationId}.aiworkoutfiles"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <receiver
             android:name="com.jjswigut.oopsallprs.platform.RestTimerReceiver"
             android:exported="false" />

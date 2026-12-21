@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
 import com.jjswigut.oopsallprs.AppState
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutFiles
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutFlow
 import com.jjswigut.oopsallprs.dev.DeveloperSeedState
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.platform.PlatformBackHandler
@@ -61,7 +63,8 @@ fun AppShell(
     appState: AppState,
     activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
     modifier: Modifier = Modifier,
-    workoutVoiceInput: WorkoutVoiceInput? = null
+    workoutVoiceInput: WorkoutVoiceInput? = null,
+    aiWorkoutFiles: AiWorkoutFiles? = null
 ) {
     val scope = rememberCoroutineScope()
     val shellState by appState.navigation.state.collectAsState()
@@ -78,6 +81,9 @@ fun AppShell(
         ?.generation
         ?.collectAsState()
         ?: remember { mutableStateOf(0L) }
+    var showAiWorkout by remember { mutableStateOf(false) }
+    val ai = appState.aiWorkouts
+    val askAi: (() -> Unit)? = if (ai != null) ({ showAiWorkout = true }) else null
     var isDiscardDialogVisible by remember { mutableStateOf(false) }
     val confirmDiscardActiveWorkout: () -> Unit = {
         scope.launch {
@@ -168,7 +174,19 @@ fun AppShell(
         val contentPadding = FitTheme.spacing.lg
         // An opaque workout background alone leaves routine actions available to
         // accessibility services and allows taps through gaps in the workout.
-        val showDestination = !shellState.isActiveWorkoutPresented
+        val showDestination = !shellState.isActiveWorkoutPresented && !showAiWorkout &&
+            routineState.editorDraft == null
+        if (showAiWorkout && ai != null && !shellState.isActiveWorkoutPresented) {
+            AiWorkoutFlow(
+                files = aiWorkoutFiles,
+                onPrepare = ai::prepare,
+                onImport = { text ->
+                    appState.routines.reviewAiWorkout(ai.review(text))
+                    showAiWorkout = false
+                },
+                onClose = { showAiWorkout = false }
+            )
+        }
         if (showDestination && shellState.layoutClass.usesBottomBar) {
             Column(
                 modifier = Modifier
@@ -185,7 +203,8 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        onAskAi = askAi
                     )
                 }
                 shellState.activeWorkoutResume?.let { resume ->
@@ -240,7 +259,8 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        onAskAi = askAi
                     )
                 }
             }
@@ -445,6 +465,10 @@ fun AppShell(
             ) {
                 RoutineEditorFlow(
                     draft = draft,
+                    weightUnit = profileState.weightUnit,
+                    onSaveAndStart = if (draft.fromAi) ({
+                        scope.launch { appState.saveAndStartAiWorkout() }
+                    }) else null,
                     onNameChange = { appState.routines.updateEditorName(it) },
                     onExerciseQueryChange = { query ->
                         scope.launch { appState.routines.searchEditorExercises(query) }
@@ -586,7 +610,8 @@ private fun DestinationContent(
     historyState: com.jjswigut.oopsallprs.ui.history.HistoryState,
     routineState: com.jjswigut.oopsallprs.ui.routine.RoutineState,
     profileState: com.jjswigut.oopsallprs.ui.profile.ProfileState,
-    developerSeedState: DeveloperSeedState?
+    developerSeedState: DeveloperSeedState?,
+    onAskAi: (() -> Unit)?
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -616,6 +641,7 @@ private fun DestinationContent(
     when (destination) {
         TopLevelDestination.TRAIN -> WorkoutHomeFlow(
             state = workoutHomeState,
+            onAskAi = onAskAi,
             fullAccessStatus = profileState.fullAccessStatus,
             onStartEmpty = {
                 scope.launch { appState.startEmptyWorkout() }
