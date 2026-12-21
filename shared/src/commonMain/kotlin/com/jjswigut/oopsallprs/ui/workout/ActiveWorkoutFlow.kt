@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.Effort
@@ -244,7 +245,21 @@ fun ActiveWorkoutFlow(
                 showExerciseOverview = state.isExerciseOverviewVisible,
                 weightUnit = weightUnit,
                 weightStepAmount = displayWeightStep,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .layout { measurable, constraints ->
+                        // Keep the overview reachable when the logging controls grow or the IME opens.
+                        val maxPanelHeight = if (constraints.hasBoundedHeight) {
+                            val overviewSpace = minOf(160.dp.roundToPx(), (constraints.maxHeight * 0.4f).toInt())
+                            (constraints.maxHeight - overviewSpace).coerceAtLeast(constraints.minHeight)
+                        } else {
+                            constraints.maxHeight
+                        }
+                        val panel = measurable.measure(constraints.copy(maxHeight = maxPanelHeight))
+                        layout(panel.width, panel.height) { panel.placeRelative(0, 0) }
+                    }
+                    // Anchor the log and finish actions at the bottom even when the card overflows.
+                    .verticalScroll(rememberScrollState(), reverseScrolling = true)
             )
         }
     }

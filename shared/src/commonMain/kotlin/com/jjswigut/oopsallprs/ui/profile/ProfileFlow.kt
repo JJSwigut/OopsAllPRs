@@ -30,6 +30,7 @@ import com.jjswigut.oopsallprs.ds.component.FitRoller
 import com.jjswigut.oopsallprs.ds.component.FitSegmentedControl
 import com.jjswigut.oopsallprs.ds.component.FitToggle
 import com.jjswigut.oopsallprs.ds.theme.FitTheme
+import com.jjswigut.oopsallprs.platform.supportsRestSoundSetting
 import com.jjswigut.oopsallprs.ui.common.RestDurationRoller
 import com.jjswigut.oopsallprs.ui.common.formatRestDurationSeconds
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
@@ -423,7 +424,7 @@ private fun BackupSetupDialog(
         BackupSetupStep.LOCATION -> BackupSetupContent(
             eyebrow = "Step 2 of 3",
             title = "Pick where the file lives",
-            body = "Android will ask where to save the backup file. You can choose cloud storage, local files, or another document provider.",
+            body = "Choose a folder on this device or in cloud storage for your backup file.",
             bullets = listOf(
                 "Use a cloud folder if you want the file available on another device.",
                 "Anyone with access to the file can read it."
@@ -559,12 +560,14 @@ private fun RestPreferencesCard(
                     style = FitButtonStyle.Secondary
                 )
             }
-            ToggleRow(
-                label = "Rest sound",
-                value = if (state.restSoundEnabled) "On" else "Off",
-                checked = state.restSoundEnabled,
-                onCheckedChange = onRestSoundChanged
-            )
+            if (supportsRestSoundSetting) {
+                ToggleRow(
+                    label = "Rest sound",
+                    value = if (state.restSoundEnabled) "On" else "Off",
+                    checked = state.restSoundEnabled,
+                    onCheckedChange = onRestSoundChanged
+                )
+            }
             ToggleRow(
                 label = "Show rest timer outside app",
                 value = if (state.restTimerSurfaceEnabled) "On" else "Off",

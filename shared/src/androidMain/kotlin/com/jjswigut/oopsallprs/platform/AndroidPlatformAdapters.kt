@@ -194,6 +194,8 @@ actual class LocalSettingsStore actual constructor(private val context: Any?) {
     }
 }
 
+actual val supportsRestSoundSetting: Boolean = true
+
 actual class RestNotificationScheduler actual constructor(private val context: Any?) : RestAlertScheduler {
     private val permissionLauncher: ActivityResultLauncher<String>? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

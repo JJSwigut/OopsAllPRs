@@ -51,6 +51,8 @@ actual class LocalSettingsStore actual constructor(context: Any?) {
     }
 }
 
+actual val supportsRestSoundSetting: Boolean = false
+
 actual class RestNotificationScheduler actual constructor(context: Any?) : RestAlertScheduler {
     actual override fun schedule(
         restEndsAt: Instant,
