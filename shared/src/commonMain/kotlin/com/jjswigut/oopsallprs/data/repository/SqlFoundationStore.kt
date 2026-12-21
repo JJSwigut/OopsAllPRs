@@ -599,7 +599,9 @@ class SqlFoundationStore(
     override suspend fun loadUxSession(activeWorkoutId: FoundationId): ActiveWorkoutUxSession? =
         workoutQueries.selectActiveWorkoutUxSession(activeWorkoutId.value).executeAsOneOrNull()?.toActiveWorkoutUxSession()
 
-    override suspend fun saveUxSession(session: ActiveWorkoutUxSession): FoundationResult<ActiveWorkoutUxSession> {
+    override suspend fun saveUxSession(session: ActiveWorkoutUxSession) = writeUxSession(session)
+
+    private fun writeUxSession(session: ActiveWorkoutUxSession): FoundationResult<ActiveWorkoutUxSession> {
         workoutQueries.upsertActiveWorkoutUxSession(
             active_workout_id = session.activeWorkoutId.value,
             focused_exercise_instance_id = session.focusedExerciseInstanceId?.value,
@@ -613,7 +615,40 @@ class SqlFoundationStore(
     override suspend fun loadSetDrafts(activeWorkoutId: FoundationId): List<PersistedSetDraft> =
         workoutQueries.selectActiveSetDrafts(activeWorkoutId.value).executeAsList().mapNotNull { it.toPersistedSetDraftOrNull() }
 
-    override suspend fun saveSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft> {
+    override suspend fun beginRecoveryDraft(
+        session: ActiveWorkoutUxSession,
+        draft: PersistedSetDraft
+    ): FoundationResult<ActiveWorkoutUxSession> = database.transactionWithResult {
+        when (val saved = writeSetDraft(draft)) {
+            is FoundationResult.Failure -> saved
+            is FoundationResult.Success -> writeUxSession(session)
+        }
+    }
+
+    override suspend fun endRecoveryDraft(workoutId: FoundationId, exerciseId: FoundationId, completed: Boolean, now: Instant) {
+        database.transaction { closeRecovery(workoutId, exerciseId, completed, now) }
+    }
+
+    // A confirmed interval and the return to its lift must survive process death together.
+    private fun closeRecovery(workoutId: FoundationId, exerciseId: FoundationId, completed: Boolean, now: Instant) {
+        val session = workoutQueries.selectActiveWorkoutUxSession(workoutId.value).executeAsOneOrNull() ?: return
+        val origin = session.recovery_origin_exercise_id ?: return
+        if (session.focused_exercise_instance_id != exerciseId.value) return
+        val draftId = session.focused_draft_id ?: return
+        workoutQueries.deleteRecoveryDraft(workoutId.value, exerciseId.value, draftId)
+        if (completed) {
+            workoutQueries.advanceSuspendedDraft(workoutId.value, exerciseId.value)
+        } else {
+            workoutQueries.deleteEmptyRecoveryExercise(workoutId.value, exerciseId.value)
+        }
+        val liftDraft = workoutQueries.selectActiveSetDrafts(workoutId.value).executeAsList()
+            .firstOrNull { it.exercise_instance_id == origin }
+        workoutQueries.upsertActiveWorkoutUxSession(workoutId.value, origin, liftDraft?.draft_id, now.toDbLong(), null)
+    }
+
+    override suspend fun saveSetDraft(draft: PersistedSetDraft) = writeSetDraft(draft)
+
+    private fun writeSetDraft(draft: PersistedSetDraft): FoundationResult<PersistedSetDraft> {
         if (loggingConfiguration(draft.captureConfigurationId) == null) {
             return foundationFailure(
                 FoundationError.Validation("Unknown or malformed logging configuration: ${draft.captureConfigurationId}")
@@ -693,6 +728,7 @@ class SqlFoundationStore(
             position = set.position.value.toLong()
         )
         setQueries.upsertSet(workoutId, set)
+        closeRecovery(workoutId, set.exerciseInstanceId, completed = true, now = set.updatedAt)
         workoutQueries.updateWorkoutStatus(WorkoutStatus.ACTIVE.name, set.updatedAt.toDbLong(), workoutId.value)
         foundationSuccess(set)
     }

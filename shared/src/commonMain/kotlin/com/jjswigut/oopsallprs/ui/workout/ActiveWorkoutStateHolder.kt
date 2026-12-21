@@ -262,9 +262,16 @@ class ActiveWorkoutStateHolder(
         )
         recovery = ActiveRecoveryView(exerciseId, origin)
         drafts[exerciseId] = draft
-        persistDraft(draft, now)
+        val session = ActiveWorkoutUxSession(workoutId, exerciseId, draft.draftId, now, origin)
+        val result = activeUx?.beginRecoveryDraft(session, draft.persisted(workoutId, now))
+        if (result is FoundationResult.Failure) {
+            recovery = null
+            drafts.remove(exerciseId)
+            recoveryPreviousDraft?.let { drafts[exerciseId] = it }
+            recoveryPreviousDraft = null
+            return result
+        }
         focus = ActiveWorkoutFocus(exerciseId, draft.draftId, now)
-        persistFocus(now)
         hydrate(workoutId, focus, now)
         _state.value = _state.value.copy(isExerciseOverviewVisible = false)
         return foundationSuccess(exerciseId)
@@ -288,12 +295,11 @@ class ActiveWorkoutStateHolder(
         now: Instant,
         completed: Boolean = false
     ) {
-        activeUx?.clearExerciseDrafts(workoutId, exerciseId)
+        activeUx?.endRecoveryDraft(workoutId, exerciseId, completed, now)
         drafts.remove(exerciseId)
         recoveryPreviousDraft?.let { previous ->
             val restored = if (completed) previous.copy(position = OrderedPosition(previous.position.value + 1)) else previous
             drafts[exerciseId] = restored
-            persistDraft(restored, now)
         }
         recoveryPreviousDraft = null
     }
@@ -396,7 +402,7 @@ class ActiveWorkoutStateHolder(
         if (recovery != null && recovery?.exerciseInstanceId != exerciseInstanceId) {
             return foundationFailure(FoundationError.Conflict("Finish or cancel active recovery first"))
         }
-        if (originalDraft.isPending) {
+        if (originalDraft.isPending || _state.value.isSaving) {
             return foundationFailure(FoundationError.Conflict("Set is already saving"))
         }
         val loggedAt = Clock.System.now()
@@ -606,7 +612,7 @@ class ActiveWorkoutStateHolder(
     suspend fun updateDraftTimerTarget(exerciseInstanceId: FoundationId, targetMs: Long?) {
         updateDraft(exerciseInstanceId) {
             it.copy(
-                timerTargetMs = targetMs?.coerceAtLeast(0L),
+                timerTargetMs = targetMs?.takeIf { it > 0L },
                 durationMs = 0L,
                 timerStartedAt = null,
                 previewDurationMs = null,
@@ -1163,8 +1169,15 @@ class ActiveWorkoutStateHolder(
 
     private suspend fun persistDraft(draft: SetRowDraft, now: Instant = Clock.System.now()) {
         val workoutId = activeWorkoutId ?: return
-        val result = activeUx?.saveSetDraft(
-            PersistedSetDraft(
+        val result = activeUx?.saveSetDraft(draft.persisted(workoutId, now))
+        if (result is FoundationResult.Failure) {
+            _state.value = _state.value.copy(errorMessage = result.error.message)
+        }
+    }
+
+    private fun SetRowDraft.persisted(workoutId: FoundationId, now: Instant): PersistedSetDraft {
+        val draft = this
+        return PersistedSetDraft(
                 draftId = draft.draftId,
                 activeWorkoutId = workoutId,
                 exerciseInstanceId = draft.exerciseInstanceId,
@@ -1180,10 +1193,6 @@ class ActiveWorkoutStateHolder(
                 observedEffort = draft.observedEffort,
                 updatedAt = now
             )
-        )
-        if (result is FoundationResult.Failure) {
-            _state.value = _state.value.copy(errorMessage = result.error.message)
-        }
     }
 
     private suspend fun persistFocus(now: Instant = Clock.System.now()) {

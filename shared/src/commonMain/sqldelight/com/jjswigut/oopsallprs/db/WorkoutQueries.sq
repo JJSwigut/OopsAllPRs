@@ -58,6 +58,20 @@ SELECT * FROM active_set_drafts
 WHERE active_workout_id = ?
 ORDER BY exercise_instance_id ASC, position ASC;
 
+deleteRecoveryDraft:
+DELETE FROM active_set_drafts
+WHERE active_workout_id = ? AND exercise_instance_id = ? AND draft_id = ?;
+
+advanceSuspendedDraft:
+UPDATE active_set_drafts SET position = position + 1
+WHERE active_workout_id = ? AND exercise_instance_id = ?;
+
+deleteEmptyRecoveryExercise:
+DELETE FROM active_exercises
+WHERE active_workout_id = ? AND id = ?
+AND NOT EXISTS (SELECT 1 FROM active_set_drafts WHERE exercise_instance_id = active_exercises.id)
+AND NOT EXISTS (SELECT 1 FROM exercise_sets WHERE exercise_instance_id = active_exercises.id);
+
 clearActiveExerciseDrafts:
 DELETE FROM active_set_drafts
 WHERE active_workout_id = ? AND exercise_instance_id = ?;
