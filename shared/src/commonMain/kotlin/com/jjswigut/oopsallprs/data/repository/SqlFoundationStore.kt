@@ -52,6 +52,7 @@ import com.jjswigut.oopsallprs.domain.model.FailureOutcome
 import com.jjswigut.oopsallprs.domain.model.ExportFile
 import com.jjswigut.oopsallprs.domain.model.ExportSnapshot
 import com.jjswigut.oopsallprs.domain.model.ExportType
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.FullAccessState
 import com.jjswigut.oopsallprs.domain.model.FullAccessStoreStatus
 import com.jjswigut.oopsallprs.domain.model.FoundationId
@@ -231,7 +232,13 @@ class SqlFoundationStore(
             records = records.map { it.toDto() },
             points = points.map { it.toDto() },
             exportMetadata = exports
-        )
+        ).copy(trialWorkoutsUsed = backupTrialWorkoutsUsed(completed.size))
+    }
+
+    private fun backupTrialWorkoutsUsed(legacyHistoryCount: Int): Int {
+        val localUsage = workoutQueries.selectFullAccessState().executeAsOneOrNull()
+            ?.toFullAccessState()?.normalizedCompletedFreeWorkouts ?: legacyHistoryCount
+        return localUsage.coerceAtMost(FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT)
     }
 
     internal fun readBackupLoggingConfiguration(id: LoggingConfigurationId): LoggingConfiguration? =
@@ -647,14 +654,37 @@ class SqlFoundationStore(
         return foundationSuccess(Unit)
     }
 
-    override suspend fun confirmSet(workoutId: FoundationId, set: ExerciseSet): FoundationResult<ExerciseSet> {
-        val configuration = loggingConfiguration(set.captureConfigurationId)
-            ?: return foundationFailure(
+    override suspend fun confirmSet(
+        workoutId: FoundationId,
+        set: ExerciseSet
+    ): FoundationResult<ExerciseSet> = localAccountingWrite {
+        val configuration = loggingConfigurationQueries.selectLoggingConfiguration(set.captureConfigurationId.value)
+            .executeAsOneOrNull()?.toLoggingConfigurationOrNull()
+            ?: return@localAccountingWrite foundationFailure(
                 FoundationError.Validation("Unknown or malformed logging configuration: ${set.captureConfigurationId}")
             )
-        set.validateForLogging(configuration)?.let { return foundationFailure(it) }
-        activeWorkout(workoutId)
-            ?: return foundationFailure(FoundationError.NotFound("Active workout not found: $workoutId"))
+        set.validateForLogging(configuration)?.let { return@localAccountingWrite foundationFailure(it) }
+        val activeRow = workoutQueries.selectActiveWorkout(workoutId.value).executeAsOneOrNull()
+        if (activeRow?.status != WorkoutStatus.ACTIVE.name) {
+            return@localAccountingWrite foundationFailure(FoundationError.NotFound("Active workout not found: $workoutId"))
+        }
+        val access = workoutQueries.selectFullAccessState().executeAsOneOrNull()?.toFullAccessState()
+            ?: FullAccessState(
+                completedFreeWorkouts = completionQueries.countCompletedWorkoutsForLegacyAllowance().executeAsOne()
+                    .coerceAtMost(FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT.toLong()).toInt()
+            )
+        if (!access.canStartWorkout()) {
+            return@localAccountingWrite foundationFailure(FoundationError.Validation(
+                "You've used your free workouts. Unlock workout logging in Profile to log another set."
+            ))
+        }
+        if (!access.hasFullAccess &&
+            completionQueries.selectCompletionReceipt(workoutId.value).executeAsOneOrNull() != null
+        ) {
+            return@localAccountingWrite foundationFailure(FoundationError.Validation(
+                "This recovered workout has already been completed. Start a new workout to log more sets."
+            ))
+        }
         setQueries.deleteUnloggedSetAtPosition(
             workout_id = workoutId.value,
             exercise_instance_id = set.exerciseInstanceId.value,
@@ -662,7 +692,7 @@ class SqlFoundationStore(
         )
         setQueries.upsertSet(workoutId, set)
         workoutQueries.updateWorkoutStatus(WorkoutStatus.ACTIVE.name, set.updatedAt.toDbLong(), workoutId.value)
-        return foundationSuccess(set)
+        foundationSuccess(set)
     }
 
     override suspend fun editLoggedSet(workoutId: FoundationId, set: ExerciseSet): FoundationResult<ExerciseSet> {
@@ -1038,6 +1068,18 @@ class SqlFoundationStore(
             // Historical imports and prior charges cannot be distinguished; retain the legacy baseline.
             completionQueries.initializeLegacyFullAccess(Clock.System.now().toDbLong())
             completionQueries.backfillCompletionReceipts()
+        }
+    }
+
+    // Called after history replacement inside the same restore transaction.
+    internal fun reconcileRestoredCompletionCount(restoredCount: Int, restoredTrialCount: Int?) {
+        val access = readLocalFullAccess()
+        val restoredTrialUsage = maxOf(
+            restoredCount.coerceAtMost(FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT),
+            restoredTrialCount ?: 0
+        )
+        if (restoredTrialUsage > access.normalizedCompletedFreeWorkouts) {
+            persistFullAccess(access.copy(completedFreeWorkouts = restoredTrialUsage))
         }
     }
 

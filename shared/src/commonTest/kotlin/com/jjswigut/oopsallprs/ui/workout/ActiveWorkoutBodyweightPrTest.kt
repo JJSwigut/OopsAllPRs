@@ -28,7 +28,7 @@ class ActiveWorkoutBodyweightPrTest {
         holder.confirmDraft(exerciseId).successValue()
 
         val rows = holder.state.value.workout?.exerciseBlocks?.single()?.loggedRows.orEmpty()
-        assertEquals("New PR: 10 reps", rows[0].prFeedback?.label)
+        assertEquals("Baseline: 10 reps", rows[0].prFeedback?.label)
         assertNull(rows[1].prFeedback)
     }
 }

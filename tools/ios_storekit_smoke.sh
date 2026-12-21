@@ -16,12 +16,25 @@ fi
 mkdir -p "$result_dir"
 "$repo_root/tools/verify_ios_storekit_fixture.sh"
 
-xcodebuild test -quiet \
-  -project "$project" \
-  -scheme "$scheme" \
-  -destination "$destination" \
-  -only-testing:OopsAllPRsStoreKitTests \
-  -resultBundlePath "$result_bundle"
+test_options=(
+  -quiet
+  -project "$project"
+  -scheme "$scheme"
+  -destination "$destination"
+  -parallel-testing-enabled NO
+)
+
+# On a cold iOS 27 simulator, the app host can connect to the sandbox before
+# SKTestSession loads the fixture. Prime it in a separate host on the same device.
+xcodebuild test "${test_options[@]}" \
+  -only-testing:OopsAllPRsStoreKitTests/FullAccessStoreKitWarmupTests/testLoadsLocalConfiguration
+
+xcodebuild test "${test_options[@]}" \
+  -only-testing:OopsAllPRsStoreKitTests/FullAccessStoreKitTests \
+  -resultBundlePath "$result_bundle" || {
+    xcrun xcresulttool get test-results summary --path "$result_bundle" >&2 || true
+    exit 1
+  }
 
 summary="$(xcrun xcresulttool get test-results summary --path "$result_bundle")"
 if ! printf '%s\n' "$summary" | grep -q '"result" : "Passed"'; then

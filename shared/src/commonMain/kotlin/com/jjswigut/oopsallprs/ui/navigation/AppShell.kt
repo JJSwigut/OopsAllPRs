@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalUriHandler
 import com.jjswigut.oopsallprs.AppState
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutFiles
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutFlow
 import com.jjswigut.oopsallprs.dev.DeveloperSeedState
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.platform.PlatformBackHandler
@@ -49,6 +51,7 @@ import com.jjswigut.oopsallprs.ui.profile.openPrivacyPolicy
 import com.jjswigut.oopsallprs.ui.progress.ProgressFlow
 import com.jjswigut.oopsallprs.ui.routine.RoutineEditorFlow
 import com.jjswigut.oopsallprs.ui.workout.ActiveWorkoutFlow
+import com.jjswigut.oopsallprs.ui.workout.FullAccessRequiredDialog
 import com.jjswigut.oopsallprs.ui.workout.WorkoutHomeFlow
 import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceCommands
 import com.jjswigut.oopsallprs.ui.voice.WorkoutVoiceControl
@@ -60,7 +63,8 @@ fun AppShell(
     appState: AppState,
     activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
     modifier: Modifier = Modifier,
-    workoutVoiceInput: WorkoutVoiceInput? = null
+    workoutVoiceInput: WorkoutVoiceInput? = null,
+    aiWorkoutFiles: AiWorkoutFiles? = null
 ) {
     val scope = rememberCoroutineScope()
     val shellState by appState.navigation.state.collectAsState()
@@ -77,6 +81,9 @@ fun AppShell(
         ?.generation
         ?.collectAsState()
         ?: remember { mutableStateOf(0L) }
+    var showAiWorkout by remember { mutableStateOf(false) }
+    val ai = appState.aiWorkouts
+    val askAi: (() -> Unit)? = if (ai != null) ({ showAiWorkout = true }) else null
     var isDiscardDialogVisible by remember { mutableStateOf(false) }
     val confirmDiscardActiveWorkout: () -> Unit = {
         scope.launch {
@@ -165,7 +172,22 @@ fun AppShell(
         }
 
         val contentPadding = FitTheme.spacing.lg
-        if (shellState.layoutClass.usesBottomBar) {
+        // An opaque workout background alone leaves routine actions available to
+        // accessibility services and allows taps through gaps in the workout.
+        val showDestination = !shellState.isActiveWorkoutPresented && !showAiWorkout &&
+            routineState.editorDraft == null
+        if (showAiWorkout && ai != null && !shellState.isActiveWorkoutPresented) {
+            AiWorkoutFlow(
+                files = aiWorkoutFiles,
+                onPrepare = ai::prepare,
+                onImport = { text ->
+                    appState.routines.reviewAiWorkout(ai.review(text))
+                    showAiWorkout = false
+                },
+                onClose = { showAiWorkout = false }
+            )
+        }
+        if (showDestination && shellState.layoutClass.usesBottomBar) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -181,7 +203,8 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        onAskAi = askAi
                     )
                 }
                 shellState.activeWorkoutResume?.let { resume ->
@@ -203,7 +226,7 @@ fun AppShell(
                     }
                 )
             }
-        } else {
+        } else if (showDestination) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -236,7 +259,8 @@ fun AppShell(
                         historyState = historyState,
                         routineState = routineState,
                         profileState = profileState,
-                        developerSeedState = developerSeedState
+                        developerSeedState = developerSeedState,
+                        onAskAi = askAi
                     )
                 }
             }
@@ -441,6 +465,10 @@ fun AppShell(
             ) {
                 RoutineEditorFlow(
                     draft = draft,
+                    weightUnit = profileState.weightUnit,
+                    onSaveAndStart = if (draft.fromAi) ({
+                        scope.launch { appState.saveAndStartAiWorkout() }
+                    }) else null,
                     onNameChange = { appState.routines.updateEditorName(it) },
                     onExerciseQueryChange = { query ->
                         scope.launch { appState.routines.searchEditorExercises(query) }
@@ -508,6 +536,28 @@ fun AppShell(
             }
         }
 
+        if (shellState.selectedDestination == TopLevelDestination.HISTORY &&
+            historyState.selectedSummary != null && workoutHomeState.isFullAccessPaywallVisible
+        ) {
+            FullAccessRequiredDialog(
+                access = profileState.fullAccessStatus,
+                onPurchaseLifetimeUnlock = {
+                    scope.launch {
+                        appState.profile.purchaseLifetimeUnlock()
+                        appState.workoutHome.refreshFullAccess()
+                    }
+                },
+                onRestorePurchases = {
+                    scope.launch {
+                        appState.profile.restorePurchases()
+                        appState.workoutHome.refreshFullAccess()
+                    }
+                },
+                onRetryStoreOffer = { scope.launch { appState.profile.refreshStoreOffer() } },
+                onDismiss = { appState.workoutHome.dismissFullAccessPaywall() }
+            )
+        }
+
         if (isDiscardDialogVisible) {
             DiscardActiveWorkoutDialog(
                 onCancel = { isDiscardDialogVisible = false },
@@ -560,18 +610,48 @@ private fun DestinationContent(
     historyState: com.jjswigut.oopsallprs.ui.history.HistoryState,
     routineState: com.jjswigut.oopsallprs.ui.routine.RoutineState,
     profileState: com.jjswigut.oopsallprs.ui.profile.ProfileState,
-    developerSeedState: DeveloperSeedState?
+    developerSeedState: DeveloperSeedState?,
+    onAskAi: (() -> Unit)?
 ) {
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val selectedWorkoutId = historyState.selectedSummary?.workoutId
+    var repeatError by remember(destination, selectedWorkoutId) { mutableStateOf<String?>(null) }
+    val repeatSelectedWorkout: (() -> Unit)? =
+        if (selectedWorkoutId != null && workoutHomeState.activeSession == null) {
+            {
+                scope.launch {
+                    repeatError = null
+                    when (val result = appState.workoutHome.repeatCompletedWorkout(selectedWorkoutId)) {
+                        is FoundationResult.Failure -> {
+                            if (!appState.workoutHome.state.value.isFullAccessPaywallVisible) {
+                                repeatError = result.error.message
+                            }
+                        }
+                        is FoundationResult.Success -> {
+                            appState.hydrate()
+                            appState.navigation.presentActiveWorkout()
+                        }
+                    }
+                }
+            }
+        } else {
+            null
+        }
     when (destination) {
         TopLevelDestination.TRAIN -> WorkoutHomeFlow(
             state = workoutHomeState,
+            onAskAi = onAskAi,
             fullAccessStatus = profileState.fullAccessStatus,
             onStartEmpty = {
+                scope.launch { appState.startEmptyWorkout() }
+            },
+            onRepeatWorkout = { workoutId ->
                 scope.launch {
-                    appState.workoutHome.startEmpty()
-                    appState.hydrate()
+                    if (appState.workoutHome.repeatCompletedWorkout(workoutId) is FoundationResult.Success) {
+                        appState.hydrate()
+                        appState.navigation.presentActiveWorkout()
+                    }
                 }
             },
             onStartRoutine = { templateId ->
@@ -622,6 +702,8 @@ private fun DestinationContent(
         )
         TopLevelDestination.HISTORY -> HistoryFlow(
             state = historyState,
+            repeatErrorMessage = repeatError,
+            onRepeatWorkout = repeatSelectedWorkout,
             weightUnit = profileState.weightUnit,
             templateSaveDraft = routineState.saveDraft,
             templateSavedName = historyState.selectedSummary?.workoutId?.let { workoutId ->
@@ -633,6 +715,7 @@ private fun DestinationContent(
                 scope.launch { appState.history.selectWorkout(workoutId) }
             },
             onBack = {
+                appState.workoutHome.dismissFullAccessPaywall()
                 appState.routines.cancelTemplateSave()
                 appState.history.clearSelection()
             },
@@ -792,9 +875,12 @@ private fun DestinationContent(
             onLinkBackupFile = { scope.launch { appState.profile.linkBackupFile() } },
             onBackupNow = { scope.launch { appState.profile.backupNow() } },
             onSyncNow = { scope.launch { appState.profile.syncNow() } },
-            onRestoreFromFile = {
+            onSaveBackupFile = { scope.launch { appState.profile.saveBackupFile() } },
+            onRestoreFromFile = { scope.launch { appState.profile.prepareRestoreFromFile() } },
+            onCancelManualRestore = { appState.profile.cancelManualRestore() },
+            onConfirmManualRestore = {
                 scope.launch {
-                    when (appState.profile.restoreFromFile()) {
+                    when (appState.profile.confirmManualRestore()) {
                         is FoundationResult.Failure -> Unit
                         is FoundationResult.Success -> appState.hydrate()
                     }

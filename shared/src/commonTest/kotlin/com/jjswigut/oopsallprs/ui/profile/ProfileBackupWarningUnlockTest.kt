@@ -179,7 +179,7 @@ private class WarningFixture(val sync: BackupSyncRepository = FakeSyncRepository
         assertEquals(BACKUP_WARNING, holder.state.value.backupError)
         assertIs<FoundationResult.Failure>(holder.restoreBackupConflict())
         assertTrue(holder.state.value.isUnlockDialogVisible)
-        assertEquals("Unlock forever to restore from backup.", holder.state.value.backupError)
+        assertEquals("Unlock forever to restore from a linked backup.", holder.state.value.backupError)
         assertEquals(BACKUP_WARNING, holder.state.value.backupStatus.warning)
     }
 

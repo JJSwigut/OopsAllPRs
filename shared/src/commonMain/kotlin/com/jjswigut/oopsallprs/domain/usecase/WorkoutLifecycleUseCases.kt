@@ -6,7 +6,10 @@ import com.jjswigut.oopsallprs.domain.model.ActiveSessionState
 import com.jjswigut.oopsallprs.domain.model.ActiveWorkout
 import com.jjswigut.oopsallprs.domain.model.ExerciseLoggingMode
 import com.jjswigut.oopsallprs.domain.model.ExerciseReference
+import com.jjswigut.oopsallprs.domain.model.CompletedWorkout
 import com.jjswigut.oopsallprs.domain.model.ExerciseSet
+import com.jjswigut.oopsallprs.domain.model.LegacyLoggingConfigurations
+import com.jjswigut.oopsallprs.domain.model.snapshotReference
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.OrderedPosition
@@ -14,6 +17,8 @@ import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.foundationFailure
 import com.jjswigut.oopsallprs.domain.model.foundationSuccess
 import com.jjswigut.oopsallprs.domain.model.newFoundationId
+import com.jjswigut.oopsallprs.domain.repository.ExerciseRepository
+import com.jjswigut.oopsallprs.domain.repository.LoggingConfigurationRepository
 import com.jjswigut.oopsallprs.domain.repository.RoutineRepository
 import com.jjswigut.oopsallprs.domain.repository.SessionRepository
 import com.jjswigut.oopsallprs.domain.repository.ActiveWorkoutUxRepository
@@ -31,7 +36,9 @@ class WorkoutLifecycleUseCases(
     private val activeUx: ActiveWorkoutUxRepository? = null,
     private val preferences: PreferencesRepository? = null,
     private val notifications: RestAlertScheduler? = null,
-    private val previousDefaults: PreviousWorkoutDefaultsUseCase? = null
+    private val previousDefaults: PreviousWorkoutDefaultsUseCase? = null,
+    private val exerciseCatalog: ExerciseRepository? = null,
+    private val loggingConfigurations: LoggingConfigurationRepository? = null
 ) {
     private var lastRestAlertRequest: RestAlertRequest? = null
 
@@ -136,6 +143,99 @@ class WorkoutLifecycleUseCases(
                     )
                 )
                 foundationSuccess(created.value)
+            }
+        }
+    }
+
+    suspend fun latestCompletedWorkout(): CompletedWorkout? =
+        workouts.completedWorkouts().maxWithOrNull(compareBy({ it.finishedAt }, { it.id.value }))
+
+    suspend fun repeatCompletedWorkout(
+        completedWorkoutId: FoundationId,
+        now: Instant = Clock.System.now()
+    ): FoundationResult<ActiveWorkout> {
+        if (currentActiveWorkout() != null) {
+            return foundationFailure(FoundationError.Conflict("An active workout is already in progress"))
+        }
+        val catalog = exerciseCatalog
+            ?: return foundationFailure(FoundationError.Persistence("Workout repeat is unavailable"))
+        val completed = workouts.completedWorkout(completedWorkoutId)
+            ?: return foundationFailure(FoundationError.NotFound("Completed workout not found"))
+        val workoutId = newFoundationId("workout")
+        val exercises = mutableListOf<ActiveExercise>()
+        for (exercise in completed.exercises.sortedBy { it.position.value }) {
+            val definition = catalog.exercise(exercise.exerciseCatalogId)
+                ?.takeIf { it.archivedAt == null } ?: continue
+            val loggedSets = exercise.loggedSets.filter { it.isLogged }.sortedBy { it.position.value }
+            val lastSet = loggedSets.lastOrNull() ?: continue
+            val configuration = loggingConfigurations?.loggingConfiguration(lastSet.captureConfigurationId)
+                ?: LegacyLoggingConfigurations.all.firstOrNull { it.id == lastSet.captureConfigurationId }
+                ?: return foundationFailure(
+                    FoundationError.Validation("Logging settings are unavailable for ${exercise.displayNameSnapshot}")
+                )
+            val exerciseId = newFoundationId("active-exercise")
+            exercises += ActiveExercise(
+                id = exerciseId,
+                activeWorkoutId = workoutId,
+                reference = definition.snapshotReference(workoutOverride = configuration),
+                position = OrderedPosition(exercises.size),
+                groupContext = exercise.groupContext,
+                sets = loggedSets.mapIndexed { index, set ->
+                    // The active exercise uses one configuration. Measurements from a
+                    // different capture configuration can have a different meaning.
+                    val matchesConfiguration = set.captureConfigurationId == configuration.id
+                    set.copy(
+                        id = newFoundationId("set"),
+                        exerciseInstanceId = exerciseId,
+                        position = OrderedPosition(index),
+                        setKind = lastSet.setKind,
+                        captureConfigurationId = configuration.id,
+                        weight = set.weight.takeIf { matchesConfiguration },
+                        reps = set.reps.takeIf { matchesConfiguration },
+                        durationMs = set.durationMs.takeIf { matchesConfiguration },
+                        distanceMeters = set.distanceMeters.takeIf { matchesConfiguration },
+                        loggedAt = null,
+                        createdAt = now,
+                        updatedAt = now,
+                        editedAt = null,
+                        observedEffort = null
+                    )
+                },
+                rest = exercise.rest
+            )
+        }
+        if (exercises.isEmpty()) {
+            return foundationFailure(FoundationError.Validation("This workout has no available exercises to repeat"))
+        }
+        val workout = ActiveWorkout(
+            id = workoutId,
+            startedAt = now,
+            createdAt = now,
+            updatedAt = now,
+            exercises = exercises.map { exercise ->
+                val group = exercise.groupContext
+                if (group != null && exercises.count { it.groupContext?.groupId == group.groupId } == 1) {
+                    exercise.copy(groupContext = null)
+                } else {
+                    exercise
+                }
+            }
+        )
+        return when (val created = workouts.createActiveWorkout(workout)) {
+            is FoundationResult.Failure -> created
+            is FoundationResult.Success -> when (val saved = sessions.save(
+                ActiveSessionState(
+                    activeWorkoutId = workout.id,
+                    startedAt = workout.startedAt,
+                    lastOpenedRoute = ACTIVE_WORKOUT_ROUTE,
+                    updatedAt = now
+                )
+            )) {
+                is FoundationResult.Success -> created
+                is FoundationResult.Failure -> {
+                    workouts.discardActiveWorkout(workout.id, now)
+                    saved
+                }
             }
         }
     }

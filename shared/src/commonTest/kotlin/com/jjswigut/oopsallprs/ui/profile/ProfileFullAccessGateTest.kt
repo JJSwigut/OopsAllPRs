@@ -112,7 +112,7 @@ class ProfileFullAccessGateTest {
         assertEquals(ExportType.WORKOUTS, holder.state.value.lastExport?.type)
         assertNull(holder.state.value.exportError)
         assertNull(holder.state.value.backupSetupStep)
-        assertEquals("Unlock forever to set up backup.", holder.state.value.backupError)
+        assertEquals("Unlock forever to set up linked backup.", holder.state.value.backupError)
         assertTrue(holder.state.value.isUnlockDialogVisible)
         holder.dismissUnlockDialog()
         assertFalse(holder.state.value.isUnlockDialogVisible)
@@ -213,7 +213,7 @@ class ProfileFullAccessGateTest {
     }
 
     @Test
-    fun unpaidTrialCannotRunBackupOrRestoreOperations() = runTest {
+    fun unpaidTrialCannotRunLinkedBackupOperations() = runTest {
         val store = InMemoryFoundationStore()
         val repository = FakeBackupRepository(packageWithRevision("local-1"))
         val documents = FakeDocumentAdapter(BackupPackageCodec().encode(packageWithRevision("backup-1")).successValue())
@@ -238,7 +238,6 @@ class ProfileFullAccessGateTest {
         assertTrue(holder.linkBackupFile() is FoundationResult.Failure)
         assertTrue(holder.backupNow() is FoundationResult.Failure)
         assertTrue(holder.syncNow() is FoundationResult.Failure)
-        assertTrue(holder.restoreFromFile() is FoundationResult.Failure)
 
         assertEquals(0, repository.createPackageCount)
         assertEquals(0, repository.restoreCount)
@@ -246,7 +245,7 @@ class ProfileFullAccessGateTest {
         assertEquals(0, documents.openCount)
         assertEquals(0, documents.readCount)
         assertEquals(0, documents.writeCount)
-        assertEquals("Unlock forever to restore from backup.", holder.state.value.backupError)
+        assertEquals("Unlock forever to sync your backup.", holder.state.value.backupError)
         assertTrue(holder.state.value.isUnlockDialogVisible)
     }
 
@@ -278,7 +277,7 @@ class ProfileFullAccessGateTest {
         assertTrue(result is FoundationResult.Failure)
         assertEquals(0, repository.restoreCount)
         assertEquals(0, documents.createCount)
-        assertEquals("Unlock forever to restore from backup.", holder.state.value.backupError)
+        assertEquals("Unlock forever to restore from a linked backup.", holder.state.value.backupError)
     }
 
     private companion object {

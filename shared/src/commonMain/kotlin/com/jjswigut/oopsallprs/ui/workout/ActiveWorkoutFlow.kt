@@ -17,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import com.jjswigut.oopsallprs.ds.theme.FitTheme
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationMutedText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationText
 import com.jjswigut.oopsallprs.ui.designsystem.FoundationTextAction
+import com.jjswigut.oopsallprs.ui.progress.toProgressPrRow
 import kotlinx.coroutines.delay
 
 @Composable
@@ -98,6 +101,10 @@ fun ActiveWorkoutFlow(
     voiceControl: (@Composable () -> Unit)? = null
 ) {
     val hasRunningTimedDraft = state.workout?.exerciseBlocks.orEmpty().any { it.draft.isTimerRunning }
+    val currentVoiceControl = rememberUpdatedState(voiceControl)
+    val movableVoiceControl = remember(state.workout?.workoutId) {
+        movableContentOf { currentVoiceControl.value?.invoke() }
+    }
     val shouldTick = state.workout?.isTimerStarted == true ||
         state.workout?.activeRest != null ||
         hasRunningTimedDraft
@@ -111,6 +118,7 @@ fun ActiveWorkoutFlow(
     val displayWeightStep = weightStepAmount
     var isOrganizerOpen by remember(state.workout?.workoutId) { mutableStateOf(false) }
     var settingsExerciseId by remember(state.workout?.workoutId) { mutableStateOf<FoundationId?>(null) }
+    var recordsExerciseId by remember(state.workout?.workoutId) { mutableStateOf<FoundationId?>(null) }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -199,10 +207,10 @@ fun ActiveWorkoutFlow(
         }
 
         state.workout?.let { workout ->
-            if (state.editDraft == null) voiceControl?.invoke()
             ActiveWorkoutBottomBar(
                 state = state,
                 workout = workout,
+                voiceControl = voiceControl?.let { movableVoiceControl },
                 onAddExercise = onAddExercise,
                 onLogSet = onLogSet,
                 onDraftRepsChange = onDraftRepsChange,
@@ -232,6 +240,7 @@ fun ActiveWorkoutFlow(
                 onAdjustActiveRest = onAdjustActiveRest,
                 onSkipActiveRest = onSkipActiveRest,
                 onFocusExercise = onFocusExercise,
+                onShowRecords = { recordsExerciseId = it },
                 showExerciseOverview = state.isExerciseOverviewVisible,
                 weightUnit = weightUnit,
                 weightStepAmount = displayWeightStep,
@@ -264,6 +273,40 @@ fun ActiveWorkoutFlow(
                 onSaveAsDefault = { onSaveConfigurationAsDefault(block.exerciseInstanceId) },
                 onDismiss = { settingsExerciseId = null }
             )
+        }
+
+    state.workout?.exerciseBlocks
+        ?.firstOrNull { it.exerciseInstanceId == recordsExerciseId }
+        ?.let { block ->
+            val records = latestWorkoutRecords(state.personalRecords, block.exerciseCatalogId)
+                .map { it.toProgressPrRow(block.displayName, weightUnit) }
+            FitDialog(onDismissRequest = { recordsExerciseId = null }) {
+                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
+                    FoundationText(block.displayName, style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface))
+                    FoundationMutedText("Best before this workout")
+                    if (records.isEmpty()) {
+                        FoundationMutedText("No records for this exercise yet.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)
+                        ) {
+                            items(records, key = { it.recordId.value }) { record ->
+                                Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                                    FoundationText(record.kindLabel, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                                    FoundationMutedText("${record.valueLabel} • ${record.achievedDateLabel}")
+                                }
+                            }
+                        }
+                    }
+                    FitButton(
+                        text = "Done",
+                        onClick = { recordsExerciseId = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = FitButtonStyle.Primary
+                    )
+                }
+            }
         }
 }
 
@@ -623,6 +666,7 @@ private fun ExerciseBlockState.groupSummary(): String? {
 private fun ActiveWorkoutBottomBar(
     state: ActiveWorkoutState,
     workout: ActiveWorkoutView,
+    voiceControl: (@Composable () -> Unit)?,
     onAddExercise: () -> Unit,
     onLogSet: (FoundationId) -> Unit,
     onDraftRepsChange: (FoundationId, Int?) -> Unit,
@@ -652,6 +696,7 @@ private fun ActiveWorkoutBottomBar(
     onAdjustActiveRest: (Int) -> Unit,
     onSkipActiveRest: () -> Unit,
     onFocusExercise: (FoundationId) -> Unit,
+    onShowRecords: (FoundationId) -> Unit,
     showExerciseOverview: Boolean,
     weightUnit: WeightUnit,
     weightStepAmount: Double,
@@ -698,7 +743,7 @@ private fun ActiveWorkoutBottomBar(
 
             if (state.isDiscardConfirmationVisible) {
                 FoundationText("Discard workout?", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                FoundationMutedText("This removes the active workout from this device.")
+                FoundationMutedText("This permanently removes the active workout and its logged sets from this device. It cannot be undone.")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
@@ -711,7 +756,7 @@ private fun ActiveWorkoutBottomBar(
                         style = FitButtonStyle.Secondary
                     )
                     FitButton(
-                        text = "Discard",
+                        text = "Discard workout",
                         onClick = onConfirmDiscard,
                         modifier = Modifier.weight(1f),
                         style = FitButtonStyle.Primary
@@ -788,12 +833,7 @@ private fun ActiveWorkoutBottomBar(
                     style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
                 )
                 FoundationMutedText("Choose an exercise to keep logging.")
-                FitButton(
-                    text = "Add exercise",
-                    onClick = onAddExercise,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
-                )
+                PrimaryActionWithVoice("Add exercise", onAddExercise, voiceControl)
                 if (canFinishWorkout) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -825,12 +865,7 @@ private fun ActiveWorkoutBottomBar(
             }
 
             if (workout.exerciseBlocks.isEmpty()) {
-                FitButton(
-                    text = "Add exercise",
-                    onClick = onAddExercise,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
-                )
+                PrimaryActionWithVoice("Add exercise", onAddExercise, voiceControl)
                 FitButton(
                     text = "Discard workout",
                     onClick = onRequestDiscard,
@@ -841,7 +876,11 @@ private fun ActiveWorkoutBottomBar(
             }
 
             focusedBlock?.let { block ->
-                LoggingContextHeader(block = block, workout = workout)
+                LoggingContextHeader(
+                    block = block,
+                    workout = workout,
+                    onShowRecords = { onShowRecords(block.exerciseInstanceId) }
+                )
             }
             focusedBlock?.let { block ->
                 SetRow(
@@ -882,6 +921,7 @@ private fun ActiveWorkoutBottomBar(
                         onFocusExercise(block.exerciseInstanceId)
                         onLogSet(block.exerciseInstanceId)
                     },
+                    voiceControl = voiceControl,
                     weightStepAmount = weightStepAmount,
                     weightUnit = weightUnit,
                     loadCalculatorKind = block.loadCalculatorKind,
@@ -893,23 +933,11 @@ private fun ActiveWorkoutBottomBar(
                     }
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (state.canUndoLastSet) {
-                    FitButton(
-                        text = "Undo set",
-                        onClick = onUndoLastSet,
-                        modifier = Modifier.weight(1f),
-                        style = FitButtonStyle.Secondary
-                    )
-                }
+            if (state.canUndoLastSet) {
                 FitButton(
-                    text = "Discard",
-                    onClick = onRequestDiscard,
-                    modifier = Modifier.weight(1f),
+                    text = "Undo last set",
+                    onClick = onUndoLastSet,
+                    modifier = Modifier.fillMaxWidth(),
                     style = FitButtonStyle.Secondary
                 )
             }
@@ -923,7 +951,7 @@ private fun ActiveWorkoutBottomBar(
                         text = "Add exercise",
                         onClick = onAddExercise,
                         modifier = Modifier.weight(1f),
-                        style = FitButtonStyle.Primary
+                        style = FitButtonStyle.Secondary
                     )
                     FitButton(
                         text = "Finish workout",
@@ -937,7 +965,7 @@ private fun ActiveWorkoutBottomBar(
                     text = "Add exercise",
                     onClick = onAddExercise,
                     modifier = Modifier.fillMaxWidth(),
-                    style = FitButtonStyle.Primary
+                    style = FitButtonStyle.Secondary
                 )
             }
         }
@@ -1005,21 +1033,24 @@ private fun formatRest(milliseconds: Long): String {
 @Composable
 private fun LoggingContextHeader(
     block: ExerciseBlockState,
-    workout: ActiveWorkoutView
+    workout: ActiveWorkoutView,
+    onShowRecords: () -> Unit
 ) {
     val circuitLabel = block.groupLabel
     if (circuitLabel == null || block.groupId == null) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
+            horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FoundationMutedText(
-                listOfNotNull("Logging", workout.routineName).joinToString(" • ")
-            )
-            FoundationText(
-                text = block.displayName,
-                style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
-            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                FoundationMutedText(listOfNotNull("Logging", workout.routineName).joinToString(" • "))
+                FoundationText(
+                    text = block.displayName,
+                    style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                )
+            }
+            FoundationTextAction("PRs", onClick = onShowRecords)
         }
         return
     }
@@ -1032,20 +1063,25 @@ private fun LoggingContextHeader(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
     ) {
-        FoundationText(
-            text = circuitLabel,
-            style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
-        )
-        FoundationMutedText(
-            listOfNotNull(
-                if (progress?.isComplete == true) "Complete" else "Round $round of $rounds",
-                next?.let { "Next: ${it.displayName}" }
-            ).joinToString(" • ")
-        )
-        FoundationText(
-            text = block.displayName,
-            style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
-        )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)) {
+                FoundationText(
+                    text = circuitLabel,
+                    style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                )
+                FoundationMutedText(
+                    listOfNotNull(
+                        if (progress?.isComplete == true) "Complete" else "Round $round of $rounds",
+                        next?.let { "Next: ${it.displayName}" }
+                    ).joinToString(" • ")
+                )
+                FoundationText(
+                    text = block.displayName,
+                    style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
+                )
+            }
+            FoundationTextAction("PRs", onClick = onShowRecords)
+        }
     }
 }
 

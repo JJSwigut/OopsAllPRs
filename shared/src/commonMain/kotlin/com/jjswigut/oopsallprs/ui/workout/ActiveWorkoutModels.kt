@@ -17,6 +17,8 @@ import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationSource
 import com.jjswigut.oopsallprs.domain.model.MeasureKind
 import com.jjswigut.oopsallprs.domain.model.MeasureRequirement
 import com.jjswigut.oopsallprs.domain.model.OrderedPosition
+import com.jjswigut.oopsallprs.domain.model.PersonalRecord
+import com.jjswigut.oopsallprs.domain.model.ProgressEvidenceMetric
 import com.jjswigut.oopsallprs.domain.model.RestConfiguration
 import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.WeightKg
@@ -148,6 +150,29 @@ data class ActiveWorkoutFocus(
     val draftId: FoundationId,
     val updatedAt: Instant
 )
+
+internal fun latestWorkoutRecords(
+    records: List<PersonalRecord>,
+    exerciseCatalogId: FoundationId
+): List<PersonalRecord> = records
+    .asSequence()
+    .filter { it.exerciseCatalogId == exerciseCatalogId }
+    .groupBy { record ->
+        val repsBucket = record.reps.takeIf {
+            record.metricCode.value == ProgressEvidenceMetric.WEIGHT_FOR_REPS.wireCode.value
+        }
+        record.metricCode.value to repsBucket
+    }
+    .values
+    .mapNotNull { bucket ->
+        bucket.maxWithOrNull(
+            compareBy<PersonalRecord> { it.achievedAt }
+                .thenBy { it.createdAt }
+                .thenBy { it.id.value }
+        )
+    }
+    .sortedWith(compareBy({ it.metricCode.value }, { it.reps ?: 0 }))
+    .toList()
 
 data class ActiveRestTimerView(
     val originSetId: FoundationId?,
@@ -353,7 +378,7 @@ private fun ActiveExercise.defaultDraft(loggedRows: List<LoggedSetRow>): SetRowD
         reps = (planned?.reps ?: last?.reps ?: 5).takeIf { MeasureKind.REPETITIONS in enabledMeasures },
         weight = when {
             loadSpec == null -> null
-            loadSpec.requirement == MeasureRequirement.REQUIRED -> planned?.weight ?: last?.weight ?: WeightKg(0.0)
+            loadSpec.requirement == MeasureRequirement.REQUIRED -> planned?.weight ?: last?.weight
             else -> (planned?.weight ?: last?.weight)?.takeIf { it.value > 0.0 }
         },
         durationMs = (planned?.durationMs ?: last?.durationMs).takeIf { MeasureKind.DURATION in enabledMeasures },

@@ -46,6 +46,13 @@ internal class NativeBackupDatabaseFixture : Closeable {
         return NativeBackupConnection(WorkoutDatabase(driver))
     }
 
+    /** Simulates process death: close every SQLite handle while retaining the on-disk database. */
+    fun closeConnections() {
+        check(workerStopped) { "Refusing to close a database still used by a test worker." }
+        drivers.asReversed().forEach { it.close() }
+        drivers.clear()
+    }
+
     fun <T> onWorker(block: suspend () -> T): T {
         val executor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "backup-contract-writer").apply { isDaemon = true }
@@ -63,8 +70,7 @@ internal class NativeBackupDatabaseFixture : Closeable {
     override fun close() {
         check(workerStopped) { "Refusing to close/delete a database still used by a test worker." }
         // Never delete while any connection remains open, including a failed close.
-        drivers.asReversed().forEach { it.close() }
-        drivers.clear()
+        closeConnections()
         check(context.deleteDatabase(databaseName)) { "Could not delete owned test database $databaseName" }
     }
 }

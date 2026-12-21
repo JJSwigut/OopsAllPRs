@@ -72,7 +72,9 @@ fun HistoryFlow(
     onRequestDeleteSet: (FoundationId) -> Unit = {},
     onCancelDeleteSet: () -> Unit = {},
     onConfirmDeleteSet: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRepeatWorkout: (() -> Unit)? = null,
+    repeatErrorMessage: String? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -103,7 +105,8 @@ fun HistoryFlow(
                 onOpenTrain = onOpenTrain,
                 onViewProgress = onViewProgress,
                 pendingDeleteSummary = state.pendingDeleteSummary,
-                errorMessage = state.errorMessage,
+                errorMessage = repeatErrorMessage ?: state.errorMessage,
+                onRepeatWorkout = onRepeatWorkout,
                 onRequestDeleteWorkout = onRequestDeleteWorkout,
                 onCancelDeleteWorkout = onCancelDeleteWorkout,
                 onConfirmDeleteWorkout = onConfirmDeleteWorkout,
@@ -191,6 +194,7 @@ private fun CompletedWorkoutDetail(
     onViewProgress: () -> Unit,
     pendingDeleteSummary: CompletedWorkoutSummary?,
     errorMessage: String?,
+    onRepeatWorkout: (() -> Unit)?,
     onRequestDeleteWorkout: () -> Unit,
     onCancelDeleteWorkout: () -> Unit,
     onConfirmDeleteWorkout: () -> Unit,
@@ -263,17 +267,29 @@ private fun CompletedWorkoutDetail(
             FoundationTextAction("Back", onBack)
         }
         HistoryWorkoutCounts(summary.durationLabel, summary.exerciseCount, summary.setCount)
-        if (summary.prCount > 0) {
+        val newRecordCount = (summary.prCount - summary.baselineCount).coerceAtLeast(0)
+        if (newRecordCount > 0) {
             val prSetCount = summary.exercises.sumOf { exercise ->
-                exercise.setRows.count { it.prMarkers.isNotEmpty() }
+                exercise.setRows.count { row -> row.prMarkers.any { !it.isBaseline } }
             }
             FoundationText(
-                "${historyCountLabel(summary.prCount, "PR")} across ${historyCountLabel(prSetCount, "set")}",
+                "${historyCountLabel(newRecordCount, "new record")} across ${historyCountLabel(prSetCount, "set")}",
                 modifier = Modifier.semantics { heading() },
                 style = FitTheme.type.title.copy(color = FitTheme.colors.accent)
             )
         }
+        if (summary.baselineCount > 0) {
+            FoundationMutedText("Baseline saved. Next time, you’ll see how you compare.")
+        }
         val draft = templateSaveDraft?.takeIf { it.completedWorkoutId == summary.workoutId }
+        if (draft == null && pendingDeleteSummary == null && onRepeatWorkout != null) {
+            FitButton(
+                text = "Repeat workout",
+                onClick = onRepeatWorkout,
+                modifier = Modifier.fillMaxWidth(),
+                style = FitButtonStyle.Primary
+            )
+        }
         if (draft?.isSaving != true) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -367,7 +383,10 @@ private fun CompletedWorkoutDetail(
                         verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.xs)
                     ) {
                         FoundationText(row.historyPerformanceLabel(weightUnit), modifier = Modifier.fillMaxWidth())
-                        row.prMarkers.forEach { marker ->
+                        row.matchedPreviousSetLabel()?.let { label ->
+                            FoundationMutedText(label)
+                        }
+                        row.prMarkers.filterNot { it.isBaseline }.forEach { marker ->
                             FoundationText(
                                 marker.historyLabel(weightUnit),
                                 modifier = Modifier.fillMaxWidth(),

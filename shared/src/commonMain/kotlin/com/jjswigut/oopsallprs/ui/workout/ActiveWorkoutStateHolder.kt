@@ -11,11 +11,13 @@ import com.jjswigut.oopsallprs.domain.model.ExerciseSet
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.model.LegacyLoggingConfigurations
+import com.jjswigut.oopsallprs.domain.model.LoadRole
 import com.jjswigut.oopsallprs.domain.model.LoggingConfiguration
 import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationId
 import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationSource
 import com.jjswigut.oopsallprs.domain.model.MeasureKind
 import com.jjswigut.oopsallprs.domain.model.OrderedPosition
+import com.jjswigut.oopsallprs.domain.model.PersonalRecord
 import com.jjswigut.oopsallprs.domain.model.PersistedSetDraft
 import com.jjswigut.oopsallprs.domain.model.RestConfiguration
 import com.jjswigut.oopsallprs.domain.model.SetKind
@@ -24,6 +26,7 @@ import com.jjswigut.oopsallprs.domain.model.foundationFailure
 import com.jjswigut.oopsallprs.domain.model.foundationSuccess
 import com.jjswigut.oopsallprs.domain.repository.ActiveWorkoutUxRepository
 import com.jjswigut.oopsallprs.domain.repository.PreferencesRepository
+import com.jjswigut.oopsallprs.domain.repository.ProgressRepository
 import com.jjswigut.oopsallprs.domain.usecase.ActivePrFeedbackUseCase
 import com.jjswigut.oopsallprs.domain.usecase.ExerciseLoggingConfigurationUseCases
 import com.jjswigut.oopsallprs.domain.usecase.PreviousWorkoutDefaultsUseCase
@@ -32,6 +35,7 @@ import com.jjswigut.oopsallprs.domain.usecase.WorkoutLifecycleUseCases
 import com.jjswigut.oopsallprs.domain.validation.FoundationError
 import com.jjswigut.oopsallprs.ui.voice.VoiceSetCommand
 import com.jjswigut.oopsallprs.ui.voice.acceptsVoiceSet
+import com.jjswigut.oopsallprs.ui.common.shortDateLabel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Clock
@@ -47,7 +51,8 @@ data class ActiveWorkoutState(
     val isExerciseOverviewVisible: Boolean = false,
     val isDiscardConfirmationVisible: Boolean = false,
     val isFinishConfirmationVisible: Boolean = false,
-    val canUndoLastSet: Boolean = false
+    val canUndoLastSet: Boolean = false,
+    val personalRecords: List<PersonalRecord> = emptyList()
 )
 
 class ActiveWorkoutStateHolder(
@@ -57,7 +62,8 @@ class ActiveWorkoutStateHolder(
     private val activePrFeedback: ActivePrFeedbackUseCase? = null,
     private val previousDefaults: PreviousWorkoutDefaultsUseCase? = null,
     private val configurationManagement: ExerciseLoggingConfigurationUseCases? = null,
-    private val preferences: PreferencesRepository? = null
+    private val preferences: PreferencesRepository? = null,
+    private val progress: ProgressRepository? = null
 ) {
     private val drafts = linkedMapOf<FoundationId, SetRowDraft>()
     private val prFeedbackBySetId = linkedMapOf<FoundationId, ActivePrFeedback>()
@@ -83,6 +89,7 @@ class ActiveWorkoutStateHolder(
         }
 
         hydrateConfigurations(workout)
+        val personalRecords = progress?.personalRecords().orEmpty()
         startTimerWithFirstSet = preferences?.startWorkoutTimerWithFirstSet() ?: true
         hydrateDrafts(workout)
         hydrateConfigurationPreferences(workout)
@@ -100,6 +107,7 @@ class ActiveWorkoutStateHolder(
         }
         val session = lifecycle.restoreActiveSession(now)?.takeIf { it.activeWorkoutId == workoutId }
         publish(workout, now, session)
+        _state.value = _state.value.copy(personalRecords = personalRecords)
         val focusedBlock = _state.value.workout?.exerciseBlocks?.firstOrNull {
             it.exerciseInstanceId == focus?.exerciseInstanceId
         }
@@ -124,13 +132,13 @@ class ActiveWorkoutStateHolder(
                 activeWorkoutId = workoutId
                 val now = Clock.System.now()
                 val draftId = FoundationId("draft-${result.value.id.value}-0")
-                previousDefaults?.valueFor(
+                previousDefaults?.snapshotFor(
                     exerciseCatalogId = result.value.reference.exerciseCatalogId,
                     isBodyweight = result.value.reference.isBodyweight,
                     loggingMode = result.value.reference.loggingMode,
-                    setIndex = 0,
                     loggingConfiguration = result.value.resolvedLoggingConfiguration.configuration
-                )?.let { previous ->
+                )?.let { snapshot ->
+                    val previous = snapshot.valueForSetIndex(0) ?: return@let
                     drafts[result.value.id] = SetRowDraft(
                         draftId = draftId,
                         exerciseInstanceId = result.value.id,
@@ -143,7 +151,7 @@ class ActiveWorkoutStateHolder(
                         weight = previous.weight,
                         durationMs = previous.durationMs,
                         distanceMeters = previous.distanceMeters,
-                        prefillHint = "Last logged values"
+                        prefillHint = "Last logged values (${snapshot.finishedAt.shortDateLabel()})"
                     )
                 }
                 focus = ActiveWorkoutFocus(
@@ -642,6 +650,10 @@ class ActiveWorkoutStateHolder(
             ?: return foundationFailure(FoundationError.Validation("No active workout loaded"))
         val edit = _state.value.editDraft
             ?: return foundationFailure(FoundationError.Validation("No logged set selected for editing"))
+        val draftInputsBeforeEdit = drafts[edit.rowDraft.exerciseInstanceId]
+        val previousSet = _state.value.workout?.exerciseBlocks
+            ?.firstOrNull { it.exerciseInstanceId == edit.rowDraft.exerciseInstanceId }
+            ?.loggedRows?.firstOrNull { it.setId == edit.setId }
         validateDraft(edit.rowDraft)?.let { error ->
             _state.value = _state.value.copy(
                 editDraft = edit.copy(rowDraft = edit.rowDraft.copy(inlineError = error.message)),
@@ -674,8 +686,10 @@ class ActiveWorkoutStateHolder(
             }
             is FoundationResult.Success -> {
                 prFeedbackBySetId.remove(edit.setId)
+                if (previousSet != null) updateUntouchedNextDraft(previousSet, result.value)
                 _state.value = _state.value.copy(editDraft = null, isSaving = false, lastLoggedSet = result.value, errorMessage = null)
                 hydrate(workoutId, focus, now)
+                if (draftInputsBeforeEdit != null) restoreDraftInputText(draftInputsBeforeEdit)
                 result
             }
         }
@@ -862,6 +876,14 @@ class ActiveWorkoutStateHolder(
 
     private fun validateDraft(draft: SetRowDraft): FoundationError? {
         draft.inputError?.let { return FoundationError.Validation(it) }
+        val externalLoad = draft.loggingConfiguration.measures.firstOrNull {
+            it.kind == MeasureKind.LOAD && it.loadRole == LoadRole.EXTERNAL_RESISTANCE
+        }
+        if (externalLoad?.requirement == com.jjswigut.oopsallprs.domain.model.MeasureRequirement.REQUIRED &&
+            draft.weight != null && draft.weight.value <= 0.0
+        ) {
+            return FoundationError.Validation("Enter the load you lifted")
+        }
         return ExerciseSet(
             id = draft.draftId,
             exerciseInstanceId = draft.exerciseInstanceId,
@@ -877,6 +899,56 @@ class ActiveWorkoutStateHolder(
             createdAt = Clock.System.now(),
             updatedAt = Clock.System.now()
         ).validateForLogging(draft.loggingConfiguration)
+    }
+
+    private suspend fun updateUntouchedNextDraft(previous: LoggedSetRow, corrected: ExerciseSet) {
+        val block = _state.value.workout?.exerciseBlocks?.firstOrNull { block ->
+            block.loggedRows.any { row -> row.setId == previous.setId }
+        } ?: return
+        if (block.loggedRows.lastOrNull()?.setId != previous.setId) return
+        val draft = drafts[block.exerciseInstanceId] ?: return
+        val workoutExercise = lifecycle.activeWorkout(activeWorkoutId ?: return)
+            ?.exercises?.firstOrNull { it.id == block.exerciseInstanceId } ?: return
+        if (workoutExercise.sets.any { !it.isLogged && it.position == draft.position }) return
+        if (draft.prefillHint != null || draft.inputError != null || draft.weightInput != null ||
+            draft.distanceInput != null || draft.effortInput != null
+        ) return
+        if (draft.reps != previous.reps || draft.weight != previous.weight ||
+            draft.durationMs != previous.durationMs || draft.distanceMeters != previous.distanceMeters
+        ) return
+        val updatedDraft = draft.copy(
+            reps = corrected.reps,
+            weight = corrected.weight,
+            durationMs = corrected.durationMs,
+            distanceMeters = corrected.distanceMeters,
+            prefillHint = null
+        )
+        drafts[draft.exerciseInstanceId] = updatedDraft
+        persistDraft(updatedDraft)
+    }
+
+    private fun restoreDraftInputText(previous: SetRowDraft) {
+        val view = _state.value.workout ?: return
+        val block = view.exerciseBlocks.firstOrNull { it.exerciseInstanceId == previous.exerciseInstanceId } ?: return
+        if (block.draft.captureConfigurationId != previous.captureConfigurationId) return
+        val draft = block.draft.copy(
+            weightInput = previous.weightInput,
+            distanceInput = previous.distanceInput,
+            effortInput = previous.effortInput,
+            inputError = previous.inputError
+        )
+        drafts[draft.exerciseInstanceId] = draft
+        _state.value = _state.value.copy(
+            workout = view.copy(
+                exerciseBlocks = view.exerciseBlocks.map { candidate ->
+                    if (candidate.exerciseInstanceId == draft.exerciseInstanceId) {
+                        candidate.copy(draft = draft, inlineError = draft.inlineError)
+                    } else {
+                        candidate
+                    }
+                }
+            )
+        )
     }
 
     private fun publish(workout: ActiveWorkout, now: Instant, activeSession: com.jjswigut.oopsallprs.domain.model.ActiveSessionState? = null) {

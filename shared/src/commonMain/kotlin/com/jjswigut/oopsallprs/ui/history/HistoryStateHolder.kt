@@ -76,9 +76,11 @@ class HistoryStateHolder(
         val selectedId = _state.value.selectedSummary?.workoutId
         _state.value = HistoryState(
             completedWorkouts = completed,
-            rows = completed.toHistoryRows(records),
+            rows = completed.toHistoryRows(),
             selectedSummary = selectedId?.let { id ->
-                completed.firstOrNull { it.id == id }?.toSummary(records)
+                completed.firstOrNull { it.id == id }?.let { selected ->
+                    selected.toSummary(records, completed)
+                }
             },
             editDraft = _state.value.editDraft,
             pendingDeleteSummary = null,
@@ -96,7 +98,10 @@ class HistoryStateHolder(
             _state.value.copy(errorMessage = "Completed workout not found")
         } else {
             _state.value.copy(
-                selectedSummary = completed.toSummary(records),
+                selectedSummary = completed.toSummary(
+                    records,
+                    _state.value.completedWorkouts.filter { it.finishedAt < completed.finishedAt }
+                ),
                 errorMessage = null,
                 completionNotice = _state.value.completionNotice.takeIf {
                     _state.value.selectedSummary?.workoutId == workoutId
@@ -117,7 +122,9 @@ class HistoryStateHolder(
         _state.value = HistoryState(
             completedWorkouts = completed,
             rows = completed.toHistoryRows(),
-            selectedSummary = outcome.workout.toSummary(),
+            selectedSummary = outcome.workout.toSummary(
+                previousWorkouts = _state.value.completedWorkouts.filter { it.finishedAt < outcome.workout.finishedAt }
+            ),
             completionNotice = outcome.warnings.distinct().map { warning ->
                 when (warning) {
                     FinishPostCommitWarning.TIMER_CLEANUP_FAILED -> "The rest notification could not be cleared."

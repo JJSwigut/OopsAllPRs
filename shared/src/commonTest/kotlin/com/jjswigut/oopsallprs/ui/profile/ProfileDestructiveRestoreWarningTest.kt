@@ -51,7 +51,8 @@ class ProfileDestructiveRestoreWarningTest {
         )
         holder.hydrate()
 
-        val restored = holder.restoreFromFile().successValue()
+        holder.prepareRestoreFromFile().successValue()
+        val restored = holder.confirmManualRestore().successValue()
 
         assertEquals(localWasActive, restored.activeWorkoutReplaced)
         assertEquals(local.activeWorkout, restored.safetyBackup.activeWorkout)

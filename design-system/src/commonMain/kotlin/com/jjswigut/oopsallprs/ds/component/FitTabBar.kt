@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jjswigut.oopsallprs.ds.haptic.HapticType
 import com.jjswigut.oopsallprs.ds.theme.FitTheme
 
@@ -89,6 +91,11 @@ fun FitTabBar(
                         .align(Alignment.BottomCenter),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = 8.sp,
+                        maxFontSize = FitTheme.type.caption.fontSize,
+                        stepSize = 1.sp
+                    ),
                     style = FitTheme.type.caption.copy(color = tint)
                 )
             }

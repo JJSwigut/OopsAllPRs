@@ -39,5 +39,6 @@ data class ActivePrFeedback(
     val kind: ActivePrFeedbackKind,
     val label: String,
     val previousValue: Double?,
-    val newValue: Double
+    val newValue: Double,
+    val hasPriorExerciseEvidence: Boolean = false
 )

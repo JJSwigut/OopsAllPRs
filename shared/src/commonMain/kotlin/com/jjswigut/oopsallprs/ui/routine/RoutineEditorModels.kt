@@ -19,7 +19,8 @@ data class RoutineEditorDraft(
     val exerciseQuery: String = "",
     val exerciseResults: List<ExercisePickerResultRow> = emptyList(),
     val isSaving: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val fromAi: Boolean = false
 ) {
     val canSave: Boolean = name.isNotBlank() && exercises.isNotEmpty() && !isSaving
 }
