@@ -1,0 +1,52 @@
+name: Verify b4ab2ce Android release and emulator
+on:
+  push:
+    branches: [swiggy/verify-b4ab2ce]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b4ab2ce7a0da365220547607a14801a71858c43d
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Prepare disposable Android device
+        run: |
+          sudo setfacl -m u:"$USER":rw /dev/kvm
+          command -v rg || sudo apt-get install -y ripgrep
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          image='system-images;android-35;default;x86_64'
+          sdkmanager --install "$image" "emulator"
+          # New SDK tools can default to a different user directory than the emulator.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name workout --device pixel_6 --package "$image" --path "$ANDROID_AVD_HOME/workout.avd" <<<no
+          test -s "$ANDROID_AVD_HOME/workout.avd/config.ini"
+          if [[ ! -s "$ANDROID_AVD_HOME/workout.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/workout.avd" > "$ANDROID_AVD_HOME/workout.ini"
+          fi
+          emulator -list-avds | grep -Fx workout
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+      - name: Run release gate with Android launch
+        env:
+          ANDROID_EMULATOR_ARGS: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          ANDROID_SHUTDOWN_STARTED_EMULATOR: '1'
+        run: tools/release_gate.sh --android-smoke --skip-ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-gate-b4ab2ce
+          path: |
+            build/release-gate/
+            build/smoke/android/
