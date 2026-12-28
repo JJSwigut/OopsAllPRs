@@ -28,7 +28,7 @@ import kotlin.test.assertNull
 
 class ProfileBackupConflictStateTest {
     @Test
-    fun restoredDataIsReportedAsPartialSuccessWhenRelinkingFails() = runTest {
+    fun linkedRestoreReportsPartialSuccessWhenRelinkingFails() = runTest {
         for (throws in listOf(false, true)) {
             val delegate = FakeSyncRepository(BackupSyncState(linkedFile = LINK, updatedAt = instant(1)))
             val sync = object : BackupSyncRepository by delegate {
@@ -44,11 +44,10 @@ class ProfileBackupConflictStateTest {
             val documents = FakeDocumentAdapter(BackupPackageCodec().encode(packageWithRevision("remote-2")).successValue())
             val holder = ProfileStateHolder(backupSync = BackupSyncCoordinator(repository, sync, documents))
 
-            val result = holder.restoreFromFile().successValue()
+            val result = holder.restoreBackupConflict().successValue()
 
             assertEquals(1, repository.restoreCount)
-            assertNotNull(result.syncWarning)
-            assertTrue(holder.state.value.lastRestoreMessage.orEmpty().startsWith("Restored"))
+            assertNotNull(result.lastError)
             assertTrue(holder.state.value.backupError.orEmpty().contains("Relink"))
             assertFalse(holder.state.value.backupStatus.canBackup)
             assertNull(sync.loadSyncState().linkedFile)

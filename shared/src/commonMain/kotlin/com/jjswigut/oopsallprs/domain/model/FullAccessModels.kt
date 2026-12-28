@@ -19,7 +19,7 @@ enum class FullAccessGate {
     BACKUP_LINK,
     BACKUP_NOW,
     SYNC_NOW,
-    RESTORE_BACKUP
+    RESTORE_LINKED_BACKUP
 }
 
 enum class FullAccessStoreStatus {
@@ -88,8 +88,8 @@ fun FullAccessGate.requiredMessage(): String =
         FullAccessGate.WORKOUT_START -> "Full Access is required to start another workout."
         FullAccessGate.EXPORT -> "Export is available to everyone."
         FullAccessGate.IMPORT -> "Full Access is required to import workout data."
-        FullAccessGate.BACKUP_LINK -> "Full Access is required to set up backup."
-        FullAccessGate.BACKUP_NOW -> "Full Access is required to back up your data."
+        FullAccessGate.BACKUP_LINK -> "Full Access is required to set up linked backup."
+        FullAccessGate.BACKUP_NOW -> "Full Access is required to update a linked backup."
         FullAccessGate.SYNC_NOW -> "Full Access is required to sync your backup."
-        FullAccessGate.RESTORE_BACKUP -> "Full Access is required to restore from backup."
+        FullAccessGate.RESTORE_LINKED_BACKUP -> "Full Access is required to restore from a linked backup."
     }

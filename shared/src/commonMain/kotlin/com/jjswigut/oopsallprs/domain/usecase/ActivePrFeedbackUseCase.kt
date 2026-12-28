@@ -25,6 +25,7 @@ class ActivePrFeedbackUseCase(
         val configurationCache = mutableMapOf<LoggingConfigurationId, LoggingConfiguration?>()
         val evidence = derive(set, configurationCache).feedbackEvidence() ?: return null
         val repetitions = evidence.sourceSet.reps
+        var hasPriorExerciseEvidence = false
         val previous = when (evidence.metric) {
             ProgressEvidenceMetric.WEIGHT_FOR_REPS -> {
                 val candidate = WeightedSetPerformance(
@@ -32,6 +33,7 @@ class ActivePrFeedbackUseCase(
                     reps = repetitions ?: return null
                 )
                 val previousSets = previousWeightedSets(workout, exercise, set, configurationCache)
+                hasPriorExerciseEvidence = previousSets.isNotEmpty()
                 previousSets.filter { it.reps == candidate.reps }.maxOfOrNull { it.weightKg }
             }
             ProgressEvidenceMetric.REPS,
@@ -60,9 +62,10 @@ class ActivePrFeedbackUseCase(
             setId = set.id,
             exerciseCatalogId = exercise.reference.exerciseCatalogId,
             kind = kind,
-            label = labelFor(kind, evidence.value, repetitions, previous),
+            label = labelFor(kind, evidence.value, repetitions, previous, hasPriorExerciseEvidence),
             previousValue = previous,
-            newValue = evidence.value
+            newValue = evidence.value,
+            hasPriorExerciseEvidence = hasPriorExerciseEvidence
         )
     }
 
@@ -152,7 +155,8 @@ class ActivePrFeedbackUseCase(
         kind: ActivePrFeedbackKind,
         newValue: Double,
         reps: Int?,
-        previous: Double?
+        previous: Double?,
+        hasPriorExerciseEvidence: Boolean
     ): String {
         val value = when (kind) {
             ActivePrFeedbackKind.BODYWEIGHT_REPS -> "${newValue.toInt()} reps"
@@ -160,12 +164,16 @@ class ActivePrFeedbackUseCase(
             ActivePrFeedbackKind.TIME -> formatDuration(newValue.toLong())
         }
         if (kind == ActivePrFeedbackKind.WEIGHT_FOR_REPS) {
-            return "New ${reps ?: 0}-rep PR: $value"
+            return when {
+                previous != null -> "New ${reps ?: 0}-rep PR: $value"
+                hasPriorExerciseEvidence -> "First ${reps ?: 0}-rep set: $value"
+                else -> "Baseline set: $value"
+            }
         }
         return if (previous == null) {
-            "New PR: $value"
+            "Baseline: $value"
         } else {
-            "PR: $value"
+            "New PR: $value"
         }
     }
 

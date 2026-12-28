@@ -5,6 +5,9 @@ import com.jjswigut.oopsallprs.platform.FileExportHandoff
 import com.jjswigut.oopsallprs.platform.BackupDocumentHandoff
 import com.jjswigut.oopsallprs.platform.FullAccessBillingAdapter
 import com.jjswigut.oopsallprs.platform.FullAccessBillingHandoff
+import com.jjswigut.oopsallprs.platform.IosAiWorkoutFiles
+import com.jjswigut.oopsallprs.platform.IosWorkoutVoiceInput
+import com.jjswigut.oopsallprs.platform.IosWorkoutVoicePlatform
 import com.jjswigut.oopsallprs.platform.PlatformDatabaseDriverFactory
 import com.jjswigut.oopsallprs.platform.RestAlertScheduler
 import com.jjswigut.oopsallprs.platform.RestNotificationScheduler
@@ -17,7 +20,8 @@ class IosAppViewControllerFactory {
         developerToolsEnabled: Boolean = false,
         fullAccessBilling: FullAccessBillingAdapter? = null,
         restAlertScheduler: RestAlertScheduler? = null,
-        activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null
+        activeWorkoutOpenRequest: ActiveWorkoutOpenRequest? = null,
+        workoutVoicePlatform: IosWorkoutVoicePlatform? = null
     ): UIViewController = ComposeUIViewController {
         App(
             databaseDriverFactory = PlatformDatabaseDriverFactory(),
@@ -27,6 +31,8 @@ class IosAppViewControllerFactory {
             restAlertScheduler = restAlertScheduler ?: RestNotificationScheduler(),
             activeWorkoutOpenRequest = activeWorkoutOpenRequest,
             developerToolsEnabled = developerToolsEnabled,
+            workoutVoiceInput = workoutVoicePlatform?.let(::IosWorkoutVoiceInput),
+            aiWorkoutFiles = IosAiWorkoutFiles(context as? UIViewController),
         )
     }
 }

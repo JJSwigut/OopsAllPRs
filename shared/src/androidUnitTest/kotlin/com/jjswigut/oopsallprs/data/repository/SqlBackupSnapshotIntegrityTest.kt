@@ -155,7 +155,11 @@ class SqlBackupSnapshotIntegrityTest {
                 val result = if (conflict) {
                     coordinator.resolveConflict(BackupConflictDecision.RESTORE_BACKUP_AFTER_SAFETY_COPY)
                 } else {
-                    coordinator.restoreFromFile()
+
+                    when (val preview = coordinator.prepareRestoreFromFile()) {
+                        is FoundationResult.Failure -> preview
+                        is FoundationResult.Success -> coordinator.restoreFromFile(preview.value)
+                    }
                 }
 
                 assertIs<FoundationResult.Failure>(result, corruption.name)

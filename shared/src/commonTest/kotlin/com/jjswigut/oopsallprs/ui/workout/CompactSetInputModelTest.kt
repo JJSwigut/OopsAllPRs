@@ -36,7 +36,9 @@ class CompactSetInputModelTest {
         val oneHundredFivePounds = WeightKg.fromDisplay(105.0, WeightUnit.POUNDS)
 
         assertEquals("105", formatDisplayWeight(oneHundredFivePounds, WeightUnit.POUNDS))
-        assertEquals("47.6", formatDisplayWeight(oneHundredFivePounds, WeightUnit.KILOGRAMS))
+        assertEquals("47.63", formatDisplayWeight(oneHundredFivePounds, WeightUnit.KILOGRAMS))
+        assertEquals("149.91", formatDisplayWeight(WeightKg(68.0), WeightUnit.POUNDS))
+        assertEquals("2.25", formatDisplayWeight(WeightKg(2.25), WeightUnit.KILOGRAMS))
         assertEquals("lb", weightUnitLabel(WeightUnit.POUNDS))
         assertEquals(5.0, weightStep(WeightUnit.POUNDS))
         assertEquals("110", formatDisplayWeight(nextDisplayWeight(oneHundredFivePounds, 5.0, WeightUnit.POUNDS), WeightUnit.POUNDS))

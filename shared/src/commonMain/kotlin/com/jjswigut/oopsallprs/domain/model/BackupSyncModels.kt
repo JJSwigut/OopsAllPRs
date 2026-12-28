@@ -31,8 +31,11 @@ data class SnapshotSummary(
     val latestUpdatedTimestamp: Instant? = null
 ) {
     fun displayCounts(): String =
-        "$workoutCount workouts, $setCount sets, $routineCount routines, $customExerciseCount custom exercises"
+        "${workoutCount.countLabel("workout")}, ${setCount.countLabel("set")}, " +
+            "${routineCount.countLabel("routine")}, ${customExerciseCount.countLabel("custom exercise")}"
 }
+
+private fun Int.countLabel(singular: String): String = "$this ${if (this == 1) singular else "${singular}s"}"
 
 enum class BackupSyncOutcome {
     UNLINKED,

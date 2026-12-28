@@ -19,6 +19,7 @@ class ActiveWorkoutRestTimerTest {
         val exercise = harness.setLogging.addExercise(workout.id, harness.weightedReference, instant(1_100)).successValue()
         val holder = ActiveWorkoutStateHolder(harness.setLogging, harness.lifecycle)
         holder.hydrate(workout.id)
+        holder.updateDraftWeight(exercise.id, com.jjswigut.oopsallprs.domain.model.WeightKg(100.0))
 
         val logged = holder.confirmDraft(exercise.id).successValue()
 
@@ -42,6 +43,7 @@ class ActiveWorkoutRestTimerTest {
 
         holder.toggleExerciseRest(exercise.id).successValue()
         assertFalse(assertNotNull(holder.state.value.workout).exerciseBlocks.single().rest.isEnabled)
+        holder.updateDraftWeight(exercise.id, com.jjswigut.oopsallprs.domain.model.WeightKg(100.0))
         holder.confirmDraft(exercise.id).successValue()
 
         assertNull(holder.state.value.workout?.activeRest)

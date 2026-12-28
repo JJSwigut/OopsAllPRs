@@ -48,6 +48,14 @@ android {
             applicationIdSuffix = ".debug"
             manifestPlaceholders["appLabel"] = "Oops All PRs Debug"
         }
+        // Isolate usability sessions from both personal data and the seeded debug app.
+        create("fieldTest") {
+            applicationIdSuffix = ".fieldtest"
+            manifestPlaceholders["appLabel"] = "Oops All PRs Test"
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += "debug"
+        }
         release {
             manifestPlaceholders["appLabel"] = "Oops All PRs"
             isMinifyEnabled = true
@@ -132,6 +140,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.mlkit.genai.prompt)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
 }

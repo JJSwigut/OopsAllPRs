@@ -22,6 +22,9 @@ import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.ExerciseLoggingMode
 import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.WeightKg
+import com.jjswigut.oopsallprs.domain.model.WeightUnit
+import com.jjswigut.oopsallprs.ui.workout.formatDisplayWeight
+import com.jjswigut.oopsallprs.ui.workout.weightUnitLabel
 import com.jjswigut.oopsallprs.ds.component.FitButton
 import com.jjswigut.oopsallprs.ds.component.FitButtonStyle
 import com.jjswigut.oopsallprs.ds.component.FitCard
@@ -45,6 +48,8 @@ import com.jjswigut.oopsallprs.ui.workout.parseDurationInput
 @Composable
 fun RoutineEditorFlow(
     draft: RoutineEditorDraft,
+    weightUnit: WeightUnit,
+    onSaveAndStart: (() -> Unit)?,
     onNameChange: (String) -> Unit,
     onExerciseQueryChange: (String) -> Unit,
     onAddExercise: (ExercisePickerResultRow) -> Unit,
@@ -83,7 +88,11 @@ fun RoutineEditorFlow(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             FoundationText(
-                                text = if (draft.routineId == null) "Create routine" else "Edit routine",
+                                text = when {
+                                    draft.fromAi -> "Review workout"
+                                    draft.routineId == null -> "Create routine"
+                                    else -> "Edit routine"
+                                },
                                 modifier = Modifier.weight(1f),
                                 style = FitTheme.type.title.copy(color = FitTheme.colors.onSurface)
                             )
@@ -102,6 +111,7 @@ fun RoutineEditorFlow(
 
             items(draft.exercises, key = { exercise -> exercise.draftId.value }) { exercise ->
                 RoutineExerciseCard(
+                    weightUnit = weightUnit,
                     exercise = exercise,
                     groupLabel = draft.exercises.groupSummaryFor(exercise),
                     onRemoveExercise = { onRemoveExercise(exercise.draftId) },
@@ -138,6 +148,7 @@ fun RoutineEditorFlow(
             FitButton(
                 text = "Cancel",
                 onClick = onCancel,
+                enabled = !draft.isSaving,
                 modifier = Modifier.weight(1f),
                 style = FitButtonStyle.Secondary
             )
@@ -146,7 +157,15 @@ fun RoutineEditorFlow(
                 onClick = onSave,
                 modifier = Modifier.weight(1f),
                 enabled = draft.canSave,
-                style = FitButtonStyle.Primary
+                style = if (draft.fromAi) FitButtonStyle.Secondary else FitButtonStyle.Primary
+            )
+        }
+        if (onSaveAndStart != null) {
+            FitButton(
+                text = "Save and start workout",
+                onClick = onSaveAndStart,
+                enabled = draft.canSave,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -164,6 +183,7 @@ fun RoutineEditorFlow(
 
 @Composable
 private fun RoutineExerciseCard(
+    weightUnit: WeightUnit,
     exercise: RoutineExerciseDraft,
     groupLabel: String?,
     onRemoveExercise: () -> Unit,
@@ -196,6 +216,7 @@ private fun RoutineExerciseCard(
             )
             exercise.plannedSets.forEach { set ->
                 RoutineSetRow(
+                    weightUnit = weightUnit,
                     exercise = exercise,
                     set = set,
                     onRemove = { onRemoveSet(set.draftId) },
@@ -420,6 +441,7 @@ private fun RoutineRestDialog(
 
 @Composable
 private fun RoutineSetRow(
+    weightUnit: WeightUnit,
     exercise: RoutineExerciseDraft,
     set: RoutineSetDraft,
     onRemove: () -> Unit,
@@ -434,7 +456,8 @@ private fun RoutineSetRow(
             horizontalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FoundationMutedText("Set ${set.position.value + 1}", modifier = Modifier.weight(1f))
+            val label = if (set.setKind == SetKind.WEIGHTED) "Reps · Weight (${weightUnitLabel(weightUnit)})" else if (set.setKind == SetKind.TIMED) "Time" else "Reps"
+            FoundationMutedText("Set ${set.position.value + 1} · $label", modifier = Modifier.weight(1f))
             FoundationTextAction("Remove", onRemove)
         }
         if (exercise.loggingMode == ExerciseLoggingMode.WEIGHTED) {
@@ -478,10 +501,21 @@ private fun RoutineSetRow(
                     modifier = Modifier.weight(1f)
                 )
                 if (set.setKind == SetKind.WEIGHTED) {
+                    var input by remember(set.draftId, weightUnit) {
+                        mutableStateOf(formatDisplayWeight(set.targetWeight, weightUnit))
+                    }
                     FitTextField(
-                        value = set.targetWeight?.value?.trimmedString().orEmpty(),
-                        onValueChange = { value -> onWeightChange(value.toDoubleOrNull()?.let(::WeightKg)) },
-                        placeholder = "Target kg",
+                        value = input,
+                        onValueChange = { raw ->
+                            val normalized = raw.replace(',', '.')
+                            val value = normalized.toDoubleOrNull()
+                            input = raw
+                            val valid = value?.takeIf {
+                                it.isFinite() && it in 0.0..100000.0 && normalized.all { c -> c.isDigit() || c == '.' }
+                            }
+                            onWeightChange(valid?.let { WeightKg.fromDisplay(it, weightUnit) })
+                        },
+                        placeholder = "Target ${weightUnitLabel(weightUnit)}",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         selectAllOnFocus = true,
                         modifier = Modifier.weight(1f)
@@ -532,6 +566,3 @@ private fun RoutineExerciseSearch(
         }
     }
 }
-
-private fun Double.trimmedString(): String =
-    if (this % 1.0 == 0.0) toInt().toString() else toString()

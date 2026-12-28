@@ -15,6 +15,7 @@ import com.jjswigut.oopsallprs.domain.model.WeightKg
 import com.jjswigut.oopsallprs.domain.model.WeightUnit
 import com.jjswigut.oopsallprs.domain.model.WireCode
 import com.jjswigut.oopsallprs.ui.common.shortDateLabel
+import com.jjswigut.oopsallprs.ui.progress.baselineProgressRecordIds
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -32,6 +33,7 @@ data class CompletedWorkoutSummary(
     val exerciseCount: Int,
     val setCount: Int,
     val prCount: Int,
+    val baselineCount: Int = 0,
     val exercises: List<CompletedExerciseSummary>
 )
 
@@ -53,6 +55,7 @@ data class CompletedSetSummary(
     val durationMs: Long?,
     val distanceMeters: Double? = null,
     val observedEffort: Effort? = null,
+    val matchedPreviousSet: Boolean = false,
     val loggedAt: Instant,
     val prMarkers: List<CompletedPrMarker> = emptyList()
 )
@@ -69,7 +72,8 @@ data class CompletedPrMarker(
     val exerciseCatalogId: FoundationId,
     val sourceWorkoutId: FoundationId,
     val sourceSetId: FoundationId,
-    val captureConfigurationId: LoggingConfigurationId
+    val captureConfigurationId: LoggingConfigurationId,
+    val isBaseline: Boolean = false
 )
 
 data class HistoryListItem(
@@ -98,18 +102,33 @@ data class TemplateSaveDraft(
 )
 
 fun CompletedWorkout.toSummary(
-    personalRecords: List<PersonalRecord> = emptyList()
+    personalRecords: List<PersonalRecord> = emptyList(),
+    previousWorkouts: List<CompletedWorkout> = emptyList()
 ): CompletedWorkoutSummary {
+    val baselineRecordIds = baselineProgressRecordIds(personalRecords)
+    val priorWorkouts = previousWorkouts.asSequence()
+        .filter { it.finishedAt < finishedAt }
+        .sortedByDescending { it.finishedAt }
+        .toList()
     val recordsBySetId = personalRecords
         .filter { it.sourceWorkoutId == id && it.evidenceMetric() != null }
         .groupBy { it.sourceSetId }
     val exerciseSummaries = exercises
         .sortedBy { it.position.value }
-        .map { it.toSummary(recordsBySetId) }
+        .map { exercise ->
+            val previousExercise = priorWorkouts.firstNotNullOfOrNull { workout ->
+                workout.exercises.firstOrNull { it.exerciseCatalogId == exercise.exerciseCatalogId }
+            }
+            exercise.toSummary(
+                recordsBySetId,
+                previousExercise?.loggedSets.orEmpty(),
+                baselineRecordIds
+            )
+        }
     val setCount = exerciseSummaries.sumOf { it.setRows.size }
-    val prCount = exerciseSummaries.sumOf { exercise ->
-        exercise.setRows.sumOf { it.prMarkers.size }
-    }
+    val prMarkers = exerciseSummaries.flatMap { exercise -> exercise.setRows.flatMap { it.prMarkers } }
+    val prCount = prMarkers.size
+    val baselineCount = prMarkers.count { it.isBaseline }
     return CompletedWorkoutSummary(
         workoutId = id,
         startedAt = startedAt,
@@ -119,23 +138,21 @@ fun CompletedWorkout.toSummary(
         exerciseCount = exerciseSummaries.size,
         setCount = setCount,
         prCount = prCount,
+        baselineCount = baselineCount,
         exercises = exerciseSummaries
     )
 }
 
-fun List<CompletedWorkout>.toHistoryRows(
-    personalRecords: List<PersonalRecord> = emptyList()
-): List<HistoryListItem> =
+fun List<CompletedWorkout>.toHistoryRows(): List<HistoryListItem> =
     sortedByDescending { it.finishedAt }.map { workout ->
-        val summary = workout.toSummary(personalRecords)
         HistoryListItem(
             workoutId = workout.id,
             title = workout.historyWorkoutTitle(),
             dateLabel = workout.finishedAt.historyListDateLabel(),
             finishedAt = workout.finishedAt,
-            durationLabel = summary.durationLabel,
-            exerciseCount = summary.exerciseCount,
-            setCount = summary.setCount
+            durationLabel = formatDuration(workout.durationMs),
+            exerciseCount = workout.exercises.size,
+            setCount = workout.exercises.sumOf { exercise -> exercise.loggedSets.count { it.isLogged } }
         )
     }
 
@@ -149,13 +166,23 @@ fun ReusableRoutine.toTemplateListItem(): TemplateListItem =
     )
 
 private fun CompletedExercise.toSummary(
-    recordsBySetId: Map<FoundationId, List<PersonalRecord>>
+    recordsBySetId: Map<FoundationId, List<PersonalRecord>>,
+    previousSets: List<ExerciseSet>,
+    baselineRecordIds: Set<FoundationId>
 ): CompletedExerciseSummary {
     val rows = loggedSets
         .filter { it.loggedAt != null }
         .sortedBy { it.position.value }
         .map { set ->
-            set.toSummary(recordsBySetId[set.id].orEmpty().filter { it.exerciseCatalogId == exerciseCatalogId })
+            val matched = previousSets.any { previous ->
+                previous.position == set.position && previous.captureConfigurationId == set.captureConfigurationId &&
+                    previous.isLogged && set.matchesCapturedValues(previous)
+            }
+            set.toSummary(
+                recordsBySetId[set.id].orEmpty().filter { it.exerciseCatalogId == exerciseCatalogId },
+                matched,
+                baselineRecordIds
+            )
         }
     return CompletedExerciseSummary(
         completedExerciseId = id,
@@ -167,7 +194,11 @@ private fun CompletedExercise.toSummary(
     )
 }
 
-private fun ExerciseSet.toSummary(records: List<PersonalRecord>): CompletedSetSummary =
+private fun ExerciseSet.toSummary(
+    records: List<PersonalRecord>,
+    matchedPreviousSet: Boolean,
+    baselineRecordIds: Set<FoundationId>
+): CompletedSetSummary =
     CompletedSetSummary(
         setId = id,
         position = position.value,
@@ -177,10 +208,17 @@ private fun ExerciseSet.toSummary(records: List<PersonalRecord>): CompletedSetSu
         durationMs = durationMs,
         distanceMeters = distanceMeters,
         observedEffort = observedEffort,
+        matchedPreviousSet = matchedPreviousSet,
         loggedAt = requireNotNull(loggedAt),
         prMarkers = records
             .distinctBy { it.achievementKey(captureConfigurationId) }
-            .map { it.toMarker(captureConfigurationId) }
+            .sortedBy { it.metricCode.historyOrder() }
+            .map { record ->
+                record.toMarker(
+                    captureConfigurationId,
+                    isBaseline = record.id in baselineRecordIds
+                )
+            }
     )
 
 private data class HistoryAchievementKey(
@@ -198,7 +236,7 @@ private fun PersonalRecord.achievementKey(configurationId: LoggingConfigurationI
     exerciseCatalogId, sourceWorkoutId, sourceSetId, configurationId, metricCode, reps, value, weight
 )
 
-private fun PersonalRecord.toMarker(configurationId: LoggingConfigurationId): CompletedPrMarker =
+private fun PersonalRecord.toMarker(configurationId: LoggingConfigurationId, isBaseline: Boolean): CompletedPrMarker =
     CompletedPrMarker(
         kind = recordKind,
         metricCode = metricCode,
@@ -222,7 +260,8 @@ private fun PersonalRecord.toMarker(configurationId: LoggingConfigurationId): Co
         exerciseCatalogId = exerciseCatalogId,
         sourceWorkoutId = sourceWorkoutId,
         sourceSetId = sourceSetId,
-        captureConfigurationId = configurationId
+        captureConfigurationId = configurationId,
+        isBaseline = isBaseline
     )
 
 internal fun CompletedSetSummary.historyDisplayLabel(weightUnit: WeightUnit): String {
@@ -242,6 +281,27 @@ internal fun CompletedSetSummary.historyPerformanceLabel(weightUnit: WeightUnit)
         distanceMeters?.let { "${it.formatCompact()} m" }
     ).plus(listOfNotNull(observedEffort?.historyEffortLabel())).joinToString(" • ").ifEmpty { "Performance unavailable" }
     return "Set ${position + 1}: $valueLabel"
+}
+
+internal fun CompletedSetSummary.matchedPreviousSetLabel(): String? {
+    if (!matchedPreviousSet) return null
+    return "Matched last time"
+}
+
+private fun WireCode.historyOrder(): Int = when (ProgressEvidenceMetric.fromWireCode(value)) {
+    ProgressEvidenceMetric.WEIGHT_FOR_REPS -> 0
+    ProgressEvidenceMetric.REPS -> 1
+    ProgressEvidenceMetric.ESTIMATED_ONE_REP_MAX -> 2
+    ProgressEvidenceMetric.VOLUME -> 3
+    ProgressEvidenceMetric.LONGEST_DURATION -> 4
+    ProgressEvidenceMetric.LONGEST_DISTANCE -> 5
+    null -> Int.MAX_VALUE
+}
+
+private fun ExerciseSet.matchesCapturedValues(other: ExerciseSet): Boolean {
+    val hasComparableValue = reps != null || weight != null || durationMs != null || distanceMeters != null
+    return hasComparableValue && reps == other.reps && weight == other.weight &&
+        durationMs == other.durationMs && distanceMeters == other.distanceMeters
 }
 
 private fun Effort.historyEffortLabel(): String = when {

@@ -172,12 +172,18 @@ class DeveloperSeedUseCaseTest {
     @Test
     fun automaticProgressDemoOnlyLoadsIntoEmptyDebugHistory() = runTest {
         val emptyHarness = FoundationHarness()
-        val loaded = emptyHarness.developerSeeds().loadProgressDemoIfEmpty()
+        val denied = emptyHarness.developerSeeds().loadProgressDemoIfEmpty { false }
+        assertEquals(DeveloperSeedOutcome.FAILED, denied.outcome)
+        assertNull(emptyHarness.lifecycle.currentActiveWorkout())
+        assertTrue(emptyHarness.store.completedWorkouts().isEmpty())
+        val loaded = emptyHarness.developerSeeds().loadProgressDemoIfEmpty { true }
         assertEquals(DeveloperSeedOutcome.LOADED, loaded.outcome)
 
         val nonemptyHarness = FoundationHarness()
         nonemptyHarness.lifecycle.startEmpty(instant(1_000)).successValue()
-        val skipped = nonemptyHarness.developerSeeds().loadProgressDemoIfEmpty()
+        val skipped = nonemptyHarness.developerSeeds().loadProgressDemoIfEmpty {
+            error("Existing history must never receive demo access")
+        }
         assertEquals(DeveloperSeedOutcome.SKIPPED, skipped.outcome)
         assertTrue(nonemptyHarness.store.completedWorkouts().isEmpty())
     }

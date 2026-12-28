@@ -171,7 +171,8 @@ fun defaultExerciseLoggingMode(
     when {
         isTimedExerciseName(canonicalName) ||
             movementPattern.equals("Static Hold", ignoreCase = true) ||
-            exerciseType.equals("Static Hold", ignoreCase = true) -> ExerciseLoggingMode.TIMED
+            exerciseType.equals("Static Hold", ignoreCase = true) ||
+            exerciseType.equals("Timed Conditioning", ignoreCase = true) -> ExerciseLoggingMode.TIMED
         isBodyweight -> ExerciseLoggingMode.BODYWEIGHT
         else -> ExerciseLoggingMode.WEIGHTED
     }
@@ -188,4 +189,31 @@ private fun isTimedExerciseName(canonicalName: String): Boolean {
         "l sit"
     )
     return explicitTimed.any { name == it || name.contains(it) }
+}
+
+/** Search terms and rest defaults for the packaged conditioning exercises. */
+private val conditioningSearchTerms = mapOf(
+    "stationary bike" to listOf("cycling", "cycle", "bicycle", "spin", "exercise bike"),
+    "jump rope" to listOf("skipping", "skip rope", "jumping rope"),
+    "treadmill walk" to listOf("walking", "treadmill"),
+    "treadmill run" to listOf("running", "jogging", "treadmill"),
+    "rowing machine" to listOf("rower", "rowing", "erg"),
+    "elliptical" to listOf("cross trainer", "elliptical trainer"),
+    "stair climber" to listOf("stairmaster", "stairs", "stair stepper")
+)
+
+fun conditioningExerciseNamesForSearch(query: String): Set<String> {
+    val normalized = canonicalExerciseName(query)
+    if (normalized.isEmpty()) return emptySet()
+    return conditioningSearchTerms.filter { (name, terms) ->
+        name.contains(normalized) || terms.any { it.contains(normalized) }
+    }.keys
+}
+
+fun ExerciseReference.defaultRestConfiguration(
+    defaultSeconds: Int = RestConfiguration.DEFAULT_SECONDS
+): RestConfiguration {
+    val isConditioningSeed = definitionOriginSnapshot == ExerciseDefinitionOrigin.SEED &&
+        seedKeySnapshot?.value in conditioningSearchTerms.keys.map { canonicalExerciseSeedKey(it).value }
+    return if (isConditioningSeed) RestConfiguration.disabled() else RestConfiguration(durationSeconds = defaultSeconds)
 }

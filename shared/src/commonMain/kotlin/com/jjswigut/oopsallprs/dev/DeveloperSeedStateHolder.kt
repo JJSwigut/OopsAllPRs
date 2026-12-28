@@ -19,5 +19,6 @@ class DeveloperSeedStateHolder(
         return result
     }
 
-    suspend fun loadProgressDemoIfEmpty(): DeveloperSeedResult = useCase.loadProgressDemoIfEmpty()
+    suspend fun loadProgressDemoIfEmpty(prepareAccess: suspend () -> Boolean): DeveloperSeedResult =
+        useCase.loadProgressDemoIfEmpty(prepareAccess)
 }

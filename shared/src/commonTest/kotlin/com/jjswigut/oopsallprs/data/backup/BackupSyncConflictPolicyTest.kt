@@ -64,6 +64,31 @@ class BackupSyncConflictPolicyTest {
         assertEquals(0, documents.writeCount)
     }
 
+    @Test
+    fun trialUsageOnlyChangeUpdatesLinkedBackupOnceWithoutChangingContentRevision() = runTest {
+        val local = packageWithRevision("same").copy(trialWorkoutsUsed = 8)
+        val remote = local.copy(trialWorkoutsUsed = 7)
+        val revision = BackupSnapshotIdentity.revision(remote)
+        val sync = FakeSyncRepository(BackupSyncState(
+            linkedFile = LINK,
+            lastBackupRevision = revision,
+            lastLocalRevision = revision,
+            lastOutcome = BackupSyncOutcome.CLEAN,
+            updatedAt = instant(1)
+        ))
+        val codec = BackupPackageCodec()
+        val documents = FakeDocumentAdapter(codec.encode(remote).successValue())
+        val coordinator = BackupSyncCoordinator(FakeBackupRepository(local), sync, documents)
+
+        val refreshed = coordinator.syncNow().successValue()
+
+        assertEquals(BackupSyncOutcome.LOCAL_WRITTEN, refreshed.lastOutcome)
+        assertEquals(revision, refreshed.lastBackupRevision)
+        assertEquals(8, codec.decode(documents.content).successValue().trialWorkoutsUsed)
+        assertEquals(BackupSyncOutcome.CLEAN, coordinator.syncNow().successValue().lastOutcome)
+        assertEquals(1, documents.writeCount)
+    }
+
     private companion object {
         val LINK = BackupLinkedFile("backup.json", "mem://backup", "memory")
     }

@@ -109,6 +109,7 @@ fun ProgressFlow(
                 RecentTrainingRecordsDetail(
                     review = review,
                     weightUnit = state.weightUnit,
+                    recordHistory = state.personalRecords,
                     onBack = onCloseRecentTrainingRecords,
                     onOpenEvidence = onOpenEvidence
                 )
@@ -129,6 +130,7 @@ fun ProgressFlow(
         )
         RecentTrainingCard(
             review = state.recentTrainingReview,
+            recordHistory = state.personalRecords,
             onOpenTrain = onOpenTrain,
             onOpenRecords = onOpenRecentTrainingRecords
         )
@@ -143,31 +145,42 @@ fun ProgressFlow(
 @Composable
 private fun RecentTrainingCard(
     review: RecentTrainingReview?,
+    recordHistory: List<com.jjswigut.oopsallprs.domain.model.PersonalRecord>,
     onOpenTrain: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
     FitCard(modifier = Modifier.fillMaxWidth(), glow = FitTheme.glow.none) {
-        SectionLabel("Recent training")
-        if (review == null || review.completedWorkoutCount == 0) {
-            FoundationText("No completed workouts in the last 7 days.", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-            FoundationMutedText("Your history and progress are still here.")
-            FitButton(
-                text = "Plan next workout",
-                onClick = onOpenTrain,
-                modifier = Modifier.fillMaxWidth(),
-                style = FitButtonStyle.Primary
-            )
-        } else {
-            FoundationText(review.window.label, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-            FoundationMutedText(review.factsLabel())
-            if (review.personalRecords.isNotEmpty()) {
-                FoundationText(
-                    "${review.personalRecords.size} new ${if (review.personalRecords.size == 1) "record" else "records"}",
-                    style = FitTheme.type.label.copy(color = FitTheme.colors.accent)
+        Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.sm)) {
+            SectionLabel("Recent training")
+            if (review == null || review.completedWorkoutCount == 0) {
+                FoundationText("No completed workouts in the last 7 days.", style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                FoundationMutedText("Your history and progress are still here.")
+                FitButton(
+                    text = "Plan next workout",
+                    onClick = onOpenTrain,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = FitButtonStyle.Primary
                 )
-                FoundationTextAction("View records", onOpenRecords)
+            } else {
+                FoundationText(review.window.label, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
+                FoundationMutedText(review.factsLabel())
+                val baselineIds = baselineProgressRecordIds(recordHistory)
+                val baselineCount = review.personalRecords.count { it.id in baselineIds }
+                val newRecordCount = review.personalRecords.size - baselineCount
+                if (newRecordCount > 0) {
+                    FoundationText(
+                        "$newRecordCount new ${if (newRecordCount == 1) "record" else "records"}",
+                        style = FitTheme.type.label.copy(color = FitTheme.colors.accent)
+                    )
+                }
+                if (baselineCount > 0) {
+                    FoundationMutedText("First results establish a baseline for future comparisons.")
+                }
+                if (review.personalRecords.isNotEmpty()) {
+                    FoundationTextAction("View records", onOpenRecords)
+                }
+                FoundationTextAction("Train", onOpenTrain)
             }
-            FoundationTextAction("Train", onOpenTrain)
         }
     }
 }
@@ -176,20 +189,22 @@ private fun RecentTrainingCard(
 private fun RecentTrainingRecordsDetail(
     review: RecentTrainingReview,
     weightUnit: WeightUnit,
+    recordHistory: List<com.jjswigut.oopsallprs.domain.model.PersonalRecord>,
     onBack: () -> Unit,
     onOpenEvidence: (FoundationId) -> Unit
 ) {
-    val rows = buildRecentPrRows(review.personalRecords, review.completedWorkouts, weightUnit)
+    val rows = buildRecentPrRows(review.personalRecords, review.completedWorkouts, weightUnit, recordHistory)
     Column(verticalArrangement = Arrangement.spacedBy(FitTheme.spacing.md)) {
         ProgressDetailHeader("Recent records", review.window.label, onBack)
         FoundationMutedText(review.factsLabel())
         FitCard(glow = FitTheme.glow.none) {
-            SectionLabel("New records")
+            SectionLabel("Records and baselines")
             rows.forEach { row ->
                 FitListRow(onClick = { onOpenEvidence(row.recordId) }) {
                     Column(modifier = Modifier.weight(1f)) {
                         FoundationText(row.exerciseName, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                        FoundationMutedText("${row.kindLabel} • ${row.valueLabel}")
+                        val kindLabel = if (row.isBaseline) "Baseline • ${row.kindLabel.removeSuffix(" PR")}" else row.kindLabel
+                        FoundationMutedText("$kindLabel • ${row.valueLabel}")
                     }
                     FoundationText("View", style = FitTheme.type.label.copy(color = FitTheme.colors.accent))
                 }
@@ -206,7 +221,7 @@ private fun LatestPrHeroCard(
     onOpenEvidence: (FoundationId) -> Unit
 ) {
     FitCard(modifier = modifier, glow = FitTheme.glow.none) {
-        SectionLabel("Recent achievement")
+        SectionLabel(if (row?.isBaseline == true) "Training baseline" else "Recent achievement")
         if (row == null) {
             FoundationMutedText(emptyMessage)
         } else {
@@ -220,7 +235,8 @@ private fun LatestPrHeroCard(
                         style = FitTheme.type.title.copy(color = FitTheme.colors.accent)
                     )
                     FoundationText(row.exerciseName, style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                    FoundationMutedText("${row.kindLabel} • ${row.achievedDateLabel}")
+                    val label = if (row.isBaseline) row.kindLabel.removeSuffix(" PR") else row.kindLabel
+                    FoundationMutedText("$label • ${row.achievedDateLabel}")
                 }
                 FoundationText("View", style = FitTheme.type.label.copy(color = FitTheme.colors.accent))
             }
@@ -236,7 +252,7 @@ private fun ExerciseGroupsCard(
     FitCard(glow = FitTheme.glow.none) {
         SectionLabel("Exercises")
         if (groups.isEmpty()) {
-            FoundationMutedText("Exercises appear here after completed workouts set PRs.")
+            FoundationMutedText("Finish a workout to see your exercises here.")
         } else {
             groups.forEach { group ->
                 FitListRow(onClick = { onSelectExercise(group.exerciseCatalogId) }) {
@@ -354,15 +370,31 @@ private fun OverallEvidenceCard(
     onSelectReading: (EvidenceReading) -> Unit
 ) {
     FitCard(glow = FitTheme.glow.none) {
-        SectionLabel("Overall evidence")
+        SectionLabel("Training trends")
         if (readings.isEmpty()) {
             FoundationMutedText("Finish workouts to build transparent progress readings.")
         } else {
+            if (readings.any { it.isBuildingEvidence }) {
+                FoundationMutedText("Keep logging similar workouts to see your trends.")
+            }
+            val exerciseImprovements = readings.flatExerciseImprovements()
+            if (exerciseImprovements.isNotEmpty()) {
+                FoundationMutedText("Up despite a steady overall trend")
+                exerciseImprovements.forEach { improvement ->
+                    FoundationText(
+                        "${improvement.exerciseName} • ${improvement.changePercent.formatChangePercent()}",
+                        style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface)
+                    )
+                    FoundationMutedText(improvement.comparisonWindow.comparisonLabel())
+                }
+            }
             readings.forEach { summary ->
                 FitListRow(onClick = { onSelectReading(summary.reading) }) {
                     Column(modifier = Modifier.weight(1f)) {
                         FoundationText(summary.reading.title(), style = FitTheme.type.label.copy(color = FitTheme.colors.onSurface))
-                        FoundationText(summary.displayStateLabel(), style = FitTheme.type.body.copy(color = FitTheme.colors.accent))
+                        if (!summary.isBuildingEvidence) {
+                            FoundationText(summary.displayStateLabel(), style = FitTheme.type.body.copy(color = FitTheme.colors.accent))
+                        }
                         EvidenceStrip(summary)
                     }
                     FoundationText("View", style = FitTheme.type.label.copy(color = FitTheme.colors.accent))

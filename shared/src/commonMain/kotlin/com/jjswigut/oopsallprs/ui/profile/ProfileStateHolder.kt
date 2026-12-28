@@ -2,7 +2,10 @@ package com.jjswigut.oopsallprs.ui.profile
 
 import com.jjswigut.oopsallprs.data.export.ExportService
 import com.jjswigut.oopsallprs.data.backup.BackupSyncCoordinator
+import com.jjswigut.oopsallprs.data.backup.PreparedBackupRestore
 import com.jjswigut.oopsallprs.domain.model.BackupConflictDecision
+import com.jjswigut.oopsallprs.domain.model.BackupLinkedFile
+import com.jjswigut.oopsallprs.domain.model.BackupRestorePlan
 import com.jjswigut.oopsallprs.domain.model.BackupRestoreResult
 import com.jjswigut.oopsallprs.domain.model.BackupSyncOutcome
 import com.jjswigut.oopsallprs.domain.model.BackupSyncState
@@ -62,16 +65,29 @@ data class ProfileFullAccessStatus(
     val isFreeLimitReached: Boolean = false,
     val hasFullAccess: Boolean = false,
     val isStoreBusy: Boolean = false,
+    val activeStoreOperation: FullAccessStoreOperation? = null,
     val error: String? = null,
+    val storeOperationError: String? = null,
     val storeMessage: String? = null
 ) {
+    val hasPendingPurchase: Boolean
+        get() = listOfNotNull(error, storeOperationError, storeMessage, access.lastError).any {
+            it.isPendingPurchaseMessage()
+        }
     val canPurchase: Boolean
-        get() = !hasFullAccess && !isStoreBusy && offerState is FullAccessOfferState.Available
+        get() = !hasFullAccess && !isStoreBusy && !hasPendingPurchase && offerState is FullAccessOfferState.Available
     val offerLabel: String
         get() = (offerState as? FullAccessOfferState.Available)?.offer?.priceLabel.orEmpty()
     val termsLabel: String
         get() = (offerState as? FullAccessOfferState.Available)?.offer?.termsLabel.orEmpty()
 }
+
+enum class FullAccessStoreOperation { PURCHASE, RESTORE }
+
+internal fun String.isPendingPurchaseMessage(): Boolean =
+    contains("pending", ignoreCase = true) ||
+        contains("not confirmed", ignoreCase = true) ||
+        contains("may still complete", ignoreCase = true)
 
 enum class BackupSetupStep {
     INTRO,
@@ -107,7 +123,9 @@ data class ProfileState(
     val safetyBackupMessage: String? = null,
     val backupSetupStep: BackupSetupStep? = null,
     val fullAccessStatus: ProfileFullAccessStatus = ProfileFullAccessStatus(),
-    val isUnlockDialogVisible: Boolean = false
+    val isUnlockDialogVisible: Boolean = false,
+    val backupFileMessage: String? = null,
+    val manualRestorePlan: BackupRestorePlan? = null
 )
 
 class ProfileStateHolder(
@@ -119,6 +137,7 @@ class ProfileStateHolder(
     private val onRestTimerSurfacePreferenceChanged: (suspend () -> Unit)? = null
 ) {
     private val freeWorkoutLimit = DEFAULT_FREE_COMPLETED_WORKOUT_LIMIT
+    private var pendingManualRestore: PreparedBackupRestore? = null
     private val _state = MutableStateFlow(ProfileState())
     private val storeMutex = Mutex()
     val state: StateFlow<ProfileState> = _state
@@ -470,57 +489,106 @@ class ProfileStateHolder(
         }
     }
 
-    suspend fun restoreFromFile(): FoundationResult<BackupRestoreResult> {
-        requireFullAccess(FullAccessGate.RESTORE_BACKUP)?.let { return backupRestoreFailure(it) }
+    suspend fun saveBackupFile(): FoundationResult<BackupLinkedFile> =
+        manualBackupOperation { coordinator ->
+            when (val result = coordinator.saveBackupFile()) {
+                is FoundationResult.Failure -> result
+                is FoundationResult.Success -> {
+                    _state.value = _state.value.copy(backupFileMessage = "Backup file saved")
+                    result
+                }
+            }
+        }
+
+    suspend fun prepareRestoreFromFile(): FoundationResult<BackupRestorePlan> =
+        manualBackupOperation { coordinator ->
+            when (val result = coordinator.prepareRestoreFromFile()) {
+                is FoundationResult.Failure -> result
+                is FoundationResult.Success -> {
+                    pendingManualRestore = result.value
+                    _state.value = _state.value.copy(manualRestorePlan = result.value.plan)
+                    foundationSuccess(result.value.plan)
+                }
+            }
+        }
+
+    fun cancelManualRestore() {
+        pendingManualRestore = null
+        _state.value = _state.value.copy(manualRestorePlan = null)
+    }
+
+    suspend fun confirmManualRestore(): FoundationResult<BackupRestoreResult> {
+        val prepared = pendingManualRestore
+            ?: return foundationFailure(FoundationError.Validation("Choose a backup file before restoring"))
+        cancelManualRestore()
+        return manualBackupOperation { coordinator -> restorePreparedBackup(coordinator, prepared) }
+    }
+
+    private suspend fun <T> manualBackupOperation(
+        block: suspend (BackupSyncCoordinator) -> FoundationResult<T>
+    ): FoundationResult<T> {
+        if (_state.value.isBackupBusy) {
+            return foundationFailure(FoundationError.Conflict("A backup operation is already in progress"))
+        }
         val coordinator = backupSync
             ?: return backupRestoreFailure(FoundationError.Platform("Backup unavailable"))
         _state.value = _state.value.copy(
             isBackupBusy = true,
+            backupFileMessage = null,
             backupError = null,
             lastRestoreMessage = null,
             restoreWarning = null,
             safetyBackupMessage = null
         )
         return try {
-            when (val result = coordinator.restoreFromFile()) {
+            when (val result = block(coordinator)) {
                 is FoundationResult.Failure -> backupRestoreFailure(result.error)
-                is FoundationResult.Success -> {
-                    val syncState = try {
-                        coordinator.loadState()
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (_: Exception) {
-                        BackupSyncState(
-                            lastOutcome = BackupSyncOutcome.RESTORED,
-                            lastError = "Workout data was restored, but backup state could not be read. Review your backup connection before syncing.",
-                            updatedAt = Clock.System.now()
-                        )
-                    }
-                    val warning = result.value.syncWarning ?: syncState.lastError
-                    _state.value = _state.value.copy(
-                        isBackupBusy = false,
-                        backupStatus = syncState.toProfileStatus(),
-                        backupError = warning,
-                        lastRestoreMessage = "Restored ${result.value.restoredSummary.displayCounts()}",
-                        restoreWarning = if (result.value.activeWorkoutReplaced) {
-                            if (result.value.restoredSummary.hasActiveWorkout) {
-                                "Active workout was replaced by the backup."
-                            } else {
-                                "Active workout was removed. It is preserved in your safety backup."
-                            }
-                        } else {
-                            null
-                        },
-                        safetyBackupMessage = "Safety backup created before restore."
-                    )
-                    foundationSuccess(result.value.copy(syncWarning = warning))
-                }
+                is FoundationResult.Success -> result
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (throwable: Throwable) {
-            backupRestoreFailure(FoundationError.Platform(throwable.message ?: "Restore failed"))
+        } catch (error: Exception) {
+            backupRestoreFailure(FoundationError.Platform(error.message ?: "Backup operation failed"))
+        } finally {
+            _state.value = _state.value.copy(isBackupBusy = false)
         }
+    }
+
+    private suspend fun restorePreparedBackup(
+        coordinator: BackupSyncCoordinator,
+        prepared: PreparedBackupRestore
+    ): FoundationResult<BackupRestoreResult> {
+        val result = coordinator.restoreFromFile(prepared)
+        if (result is FoundationResult.Failure) return result
+        val restored = (result as FoundationResult.Success).value
+        val syncState = try {
+            coordinator.loadState()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            BackupSyncState(
+                lastOutcome = BackupSyncOutcome.RESTORED,
+                lastError = "Workout data was restored, but the backup status could not be loaded.",
+                updatedAt = Clock.System.now()
+            )
+        }
+        val warning = restored.syncWarning ?: syncState.lastError
+        _state.value = _state.value.copy(
+            backupStatus = syncState.toProfileStatus(),
+            backupError = warning,
+            lastRestoreMessage = "Restored ${restored.restoredSummary.displayCounts()}",
+            restoreWarning = if (restored.activeWorkoutReplaced) {
+                if (restored.restoredSummary.hasActiveWorkout) {
+                    "Active workout was replaced by the backup."
+                } else {
+                    "Active workout was removed. It is preserved in your safety backup."
+                }
+            } else {
+                null
+            },
+            safetyBackupMessage = "Safety backup created before restore."
+        )
+        return foundationSuccess(restored.copy(syncWarning = warning))
     }
 
     suspend fun keepLocalBackup(): FoundationResult<BackupSyncState> =
@@ -528,7 +596,7 @@ class ProfileStateHolder(
             ?: backupOperation { it.resolveConflict(BackupConflictDecision.KEEP_LOCAL_OVERWRITE_BACKUP) }
 
     suspend fun restoreBackupConflict(): FoundationResult<BackupSyncState> =
-        requireFullAccess(FullAccessGate.RESTORE_BACKUP)?.let { backupFailure(it) }
+        requireFullAccess(FullAccessGate.RESTORE_LINKED_BACKUP)?.let { backupFailure(it) }
             ?: backupOperation { it.resolveConflict(BackupConflictDecision.RESTORE_BACKUP_AFTER_SAFETY_COPY) }
 
     suspend fun cancelBackupConflict(): FoundationResult<BackupSyncState> =
@@ -539,8 +607,13 @@ class ProfileStateHolder(
     }
 
     private suspend fun refreshStoreOfferLocked(): FullAccessOfferState {
-        _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-            offerState = FullAccessOfferState.Loading, isStoreBusy = true, error = null
+        // Reloading the price tells us nothing about an outstanding payment.
+        val previous = _state.value.fullAccessStatus
+        _state.value = _state.value.copy(fullAccessStatus = previous.copy(
+            offerState = FullAccessOfferState.Loading,
+            isStoreBusy = true,
+            error = previous.error?.takeIf { it.isPendingPurchaseMessage() },
+            storeOperationError = previous.storeOperationError?.takeIf { it.isPendingPurchaseMessage() }
         ))
         try {
             val offer = fullAccess?.loadLifetimeOffer()
@@ -560,6 +633,10 @@ class ProfileStateHolder(
     suspend fun purchaseLifetimeUnlock(): FoundationResult<FullAccessState> = storeMutex.withLock {
         if (_state.value.fullAccessStatus.hasFullAccess) {
             foundationSuccess(_state.value.fullAccessStatus.access)
+        } else if (_state.value.fullAccessStatus.hasPendingPurchase) {
+            fullAccessFailure(FoundationError.Conflict(
+                "This purchase is still pending. Use Restore purchase to check its status before buying again."
+            ))
         } else if (_state.value.fullAccessStatus.offerState !is FullAccessOfferState.Available) {
             fullAccessFailure(FoundationError.Platform("Load the store offer before purchasing. Try again."))
         } else {
@@ -575,7 +652,11 @@ class ProfileStateHolder(
         val access = fullAccess
             ?: return fullAccessFailure(FoundationError.Platform("Store purchases unavailable"))
         _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-            isStoreBusy = true, error = null, storeMessage = null
+            isStoreBusy = true,
+            activeStoreOperation = if (restore) FullAccessStoreOperation.RESTORE else FullAccessStoreOperation.PURCHASE,
+            error = null,
+            storeOperationError = null,
+            storeMessage = if (restore) "Restore in progress" else "Purchase in progress"
         ))
         return try {
             val result = if (restore) access.restorePurchases() else access.purchaseLifetimeUnlock()
@@ -590,7 +671,13 @@ class ProfileStateHolder(
                         else -> null
                     }
                     val status = accessStatus(result.value, _state.value.fullAccessStatus.offerState, error = null)
-                        .copy(isStoreBusy = true, error = null, storeMessage = message)
+                        .copy(
+                            isStoreBusy = true,
+                            activeStoreOperation = if (restore) FullAccessStoreOperation.RESTORE else FullAccessStoreOperation.PURCHASE,
+                            error = null,
+                            storeOperationError = null,
+                            storeMessage = message
+                        )
                     _state.value = _state.value.copy(
                         fullAccessStatus = status,
                         isUnlockDialogVisible = !unlocked && _state.value.isUnlockDialogVisible,
@@ -604,13 +691,17 @@ class ProfileStateHolder(
             }
         } catch (cancellation: CancellationException) {
             _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
-                error = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again."
+                error = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again.",
+                storeOperationError = if (restore) "Restore purchase was canceled. Try again." else "Purchase was canceled. Try again."
             ))
             throw cancellation
         } catch (error: Exception) {
             fullAccessFailure(FoundationError.Platform(error.message ?: "Store operation failed. Try again."))
         } finally {
-            _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(isStoreBusy = false))
+            _state.value = _state.value.copy(fullAccessStatus = _state.value.fullAccessStatus.copy(
+                isStoreBusy = false,
+                activeStoreOperation = null
+            ))
         }
     }
 
@@ -654,7 +745,12 @@ class ProfileStateHolder(
             detailLabel = "Unlimited workout logging is unlocked."
         )
         return accessStatus(access.loadState(), _state.value.fullAccessStatus.offerState, error = null)
-            .copy(isStoreBusy = _state.value.fullAccessStatus.isStoreBusy, storeMessage = _state.value.fullAccessStatus.storeMessage)
+            .copy(
+                isStoreBusy = _state.value.fullAccessStatus.isStoreBusy,
+                activeStoreOperation = _state.value.fullAccessStatus.activeStoreOperation,
+                storeOperationError = _state.value.fullAccessStatus.storeOperationError,
+                storeMessage = _state.value.fullAccessStatus.storeMessage
+            )
     }
 
     private fun currentFullAccess(): FullAccessState =
@@ -665,7 +761,13 @@ class ProfileStateHolder(
 
     private fun fullAccessFailure(error: FoundationError): FoundationResult<FullAccessState> {
         _state.value = _state.value.copy(
-            fullAccessStatus = _state.value.fullAccessStatus.copy(isStoreBusy = false, error = error.message, storeMessage = null)
+            fullAccessStatus = _state.value.fullAccessStatus.copy(
+                isStoreBusy = false,
+                activeStoreOperation = null,
+                error = error.message,
+                storeOperationError = error.message,
+                storeMessage = null
+            )
         )
         return foundationFailure(error)
     }
@@ -719,9 +821,9 @@ class ProfileStateHolder(
         return foundationFailure(error)
     }
 
-    private fun backupRestoreFailure(error: FoundationError): FoundationResult<BackupRestoreResult> {
+    private fun backupRestoreFailure(error: FoundationError): FoundationResult.Failure {
         _state.value = _state.value.copy(isBackupBusy = false, backupError = error.message)
-        return foundationFailure(error)
+        return FoundationResult.Failure(error)
     }
 
     private fun ExportFile.toProfileResult(): ProfileExportResult =
@@ -780,7 +882,7 @@ class ProfileStateHolder(
             isFreeLimitReached = !access.hasFullAccess && completed >= freeWorkoutLimit,
             hasFullAccess = access.hasFullAccess,
             isStoreBusy = false,
-            error = error ?: access.lastError
+            error = error ?: access.lastError?.takeIf { it.isPendingPurchaseMessage() }
         )
     }
 }
@@ -806,8 +908,8 @@ private fun FullAccessGate.blockedMessage(): String =
         FullAccessGate.WORKOUT_START -> "You've used your free workouts."
         FullAccessGate.EXPORT -> "Export is available to everyone."
         FullAccessGate.IMPORT -> "Unlock forever to import workout data."
-        FullAccessGate.BACKUP_LINK -> "Unlock forever to set up backup."
-        FullAccessGate.BACKUP_NOW -> "Unlock forever to back up your data."
+        FullAccessGate.BACKUP_LINK -> "Unlock forever to set up linked backup."
+        FullAccessGate.BACKUP_NOW -> "Unlock forever to update a linked backup."
         FullAccessGate.SYNC_NOW -> "Unlock forever to sync your backup."
-        FullAccessGate.RESTORE_BACKUP -> "Unlock forever to restore from backup."
+        FullAccessGate.RESTORE_LINKED_BACKUP -> "Unlock forever to restore from a linked backup."
     }

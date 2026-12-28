@@ -19,3 +19,20 @@ verification, PR, and release-flow conventions, also read
 - Do not commit directly to `main` except for urgent release metadata or deployment hotfixes. Hotfixes made on `main` must be merged or cherry-picked back into `development` immediately after release.
 - Keep `development` regularly updated with `main` after releases so active work includes deployed hotfixes and release metadata.
 - This repo uses `.githooks/pre-commit` via `core.hooksPath=.githooks` to block accidental direct commits on `main`. For an intentional release metadata commit or urgent hotfix, use `ALLOW_MAIN_COMMIT=1 git commit` and then bring the change back to `development`.
+
+## Install on the owner's Pixel
+
+When asked to install on the Pixel, use a session on the Mac mini with access
+to the local ADB server and Gradle cache. Use the current checkout for
+"install this" unless the owner names a PR or branch. For a named PR, resolve
+its current head and verify the commit in a separate worktree, or reuse the
+worktree already assigned to that PR after checking its commit and status.
+Preserve existing local edits and report the commit used and any included
+uncommitted changes.
+
+Run `tools/install-pixel install --project-root /path/to/target-worktree` using
+the installer from a local checkout that includes it, such as `development`.
+The target worktree can predate the installer. See
+[Pixel setup](README.md#install-on-a-pixel-over-wi-fi) for enrollment. If the
+build succeeds but discovery fails, retry the same command with `--skip-build`.
+Report the build and install results separately.

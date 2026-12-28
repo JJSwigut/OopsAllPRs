@@ -1,0 +1,2 @@
+ALTER TABLE active_workout_ux_sessions ADD COLUMN recovery_origin_exercise_id TEXT;
+ALTER TABLE active_set_drafts ADD COLUMN timer_target_ms INTEGER CHECK (timer_target_ms IS NULL OR timer_target_ms > 0);

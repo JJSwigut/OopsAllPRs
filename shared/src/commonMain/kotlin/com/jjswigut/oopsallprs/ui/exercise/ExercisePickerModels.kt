@@ -2,6 +2,9 @@ package com.jjswigut.oopsallprs.ui.exercise
 
 import com.jjswigut.oopsallprs.domain.model.ExerciseCatalogItem
 import com.jjswigut.oopsallprs.domain.model.ExerciseLoggingMode
+import com.jjswigut.oopsallprs.domain.model.ExerciseDefinitionOrigin
+import com.jjswigut.oopsallprs.domain.model.ExerciseDefinitionRevision
+import com.jjswigut.oopsallprs.domain.model.ExerciseSeedKey
 import com.jjswigut.oopsallprs.domain.model.ExerciseReference
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 
@@ -12,7 +15,10 @@ data class ExercisePickerResultRow(
     val isBodyweight: Boolean,
     val loggingMode: ExerciseLoggingMode = if (isBodyweight) ExerciseLoggingMode.BODYWEIGHT else ExerciseLoggingMode.WEIGHTED,
     val isUserCreated: Boolean,
-    val equipment: String? = null
+    val equipment: String? = null,
+    val origin: ExerciseDefinitionOrigin? = null,
+    val definitionRevision: ExerciseDefinitionRevision = ExerciseDefinitionRevision(1),
+    val seedKey: ExerciseSeedKey? = null
 ) {
     fun toReference(): ExerciseReference =
         ExerciseReference(
@@ -20,7 +26,10 @@ data class ExercisePickerResultRow(
             displayNameSnapshot = displayName,
             isBodyweight = isBodyweight,
             loggingMode = loggingMode,
-            equipmentSnapshot = equipment
+            equipmentSnapshot = equipment,
+            definitionOriginSnapshot = origin,
+            definitionRevisionSnapshot = definitionRevision,
+            seedKeySnapshot = seedKey
         )
 }
 
@@ -39,5 +48,8 @@ fun ExerciseCatalogItem.toPickerRow(): ExercisePickerResultRow =
         isBodyweight = isBodyweight,
         loggingMode = loggingMode,
         equipment = equipment,
-        isUserCreated = isUserCreated
+        isUserCreated = isUserCreated,
+        origin = origin,
+        definitionRevision = definitionRevision,
+        seedKey = seedKey
     )

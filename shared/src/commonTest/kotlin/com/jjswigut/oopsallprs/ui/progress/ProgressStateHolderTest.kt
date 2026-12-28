@@ -151,7 +151,7 @@ class ProgressStateHolderTest {
 
         val weightedRows = holder.state.value.recentRows.filter { it.kind == PersonalRecordKind.WEIGHT_FOR_REPS }
         assertEquals(
-            setOf("55.1 lb x 16", "55.1 lb x 14", "66.1 lb x 10"),
+            setOf("55.12 lb x 16", "55.12 lb x 14", "66.14 lb x 10"),
             weightedRows.map { it.valueLabel }.toSet()
         )
         assertEquals(setOf("16-rep PR", "14-rep PR", "10-rep PR"), weightedRows.map { it.kindLabel }.toSet())

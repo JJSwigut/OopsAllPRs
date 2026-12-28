@@ -59,7 +59,7 @@ class BackupRestoreRevisionGuardTest {
             if (fromConflict) {
                 coordinator.resolveConflict(BackupConflictDecision.RESTORE_BACKUP_AFTER_SAFETY_COPY).successValue()
             } else {
-                coordinator.restoreFromFile().successValue()
+                coordinator.restoreFromFile(coordinator.prepareRestoreFromFile().successValue()).successValue()
             }
 
             val exported = BackupPackageCodec().decode(documents.safetyCopies.single()).successValue()
@@ -69,7 +69,13 @@ class BackupRestoreRevisionGuardTest {
             assertEquals(remote, repository.local)
             assertEquals(1, repository.restoreAttempts)
             assertEquals(1, repository.localReplacements)
-            assertEquals(BackupSyncOutcome.RESTORED, sync.loadSyncState().lastOutcome)
+
+            val syncState = sync.loadSyncState()
+            if (fromConflict) {
+                assertEquals(BackupSyncOutcome.RESTORED, syncState.lastOutcome)
+            } else {
+                assertTrue(sync.savedStates.isEmpty(), "Standalone restore does not link the selected file")
+            }
         }
     }
 
@@ -118,7 +124,7 @@ class BackupRestoreRevisionGuardTest {
             if (fromConflict) {
                 coordinator.resolveConflict(BackupConflictDecision.RESTORE_BACKUP_AFTER_SAFETY_COPY)
             } else {
-                coordinator.restoreFromFile()
+                coordinator.restoreFromFile(coordinator.prepareRestoreFromFile().successValue())
             }
         }
 

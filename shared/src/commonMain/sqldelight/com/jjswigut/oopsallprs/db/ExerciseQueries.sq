@@ -12,6 +12,14 @@ INSERT OR REPLACE INTO exercise_catalog(
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+updateSeedLoggingDefault:
+UPDATE exercise_catalog
+SET default_logging_configuration_id = :default_logging_configuration_id,
+    definition_revision = definition_revision + 1,
+    updated_at = :updated_at
+WHERE id = :id AND is_user_created = 0
+  AND default_logging_configuration_id = :previous_configuration_id;
+
 selectExercises:
 SELECT * FROM exercise_catalog
 WHERE archived_at IS NULL

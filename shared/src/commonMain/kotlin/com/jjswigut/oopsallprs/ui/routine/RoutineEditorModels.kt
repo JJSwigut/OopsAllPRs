@@ -1,5 +1,6 @@
 package com.jjswigut.oopsallprs.ui.routine
 
+import com.jjswigut.oopsallprs.domain.model.defaultRestConfiguration
 import com.jjswigut.oopsallprs.domain.model.FoundationId
 import com.jjswigut.oopsallprs.domain.model.ExerciseLoggingMode
 import com.jjswigut.oopsallprs.domain.model.OrderedPosition
@@ -19,7 +20,8 @@ data class RoutineEditorDraft(
     val exerciseQuery: String = "",
     val exerciseResults: List<ExercisePickerResultRow> = emptyList(),
     val isSaving: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val fromAi: Boolean = false
 ) {
     val canSave: Boolean = name.isNotBlank() && exercises.isNotEmpty() && !isSaving
 }
@@ -57,6 +59,7 @@ fun ExercisePickerResultRow.toRoutineExerciseDraft(position: Int): RoutineExerci
         isBodyweight = isBodyweight,
         loggingMode = loggingMode,
         position = OrderedPosition(position),
+        rest = toReference().defaultRestConfiguration(),
         plannedSets = listOf(defaultRoutineSetDraft(loggingMode, 0))
     )
 

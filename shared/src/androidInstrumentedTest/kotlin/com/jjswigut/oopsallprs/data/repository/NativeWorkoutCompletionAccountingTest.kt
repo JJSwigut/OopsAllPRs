@@ -59,6 +59,40 @@ class NativeWorkoutCompletionAccountingTest {
     }
 
     @Test(timeout = 30_000)
+    fun loggedAndEditedWorkoutSurvivesDatabaseReopenAndCompletesExactlyOnce() = runBlocking {
+        NativeBackupDatabaseFixture().use { fixture ->
+            val beforeDeath = fixture.primary
+            val activeId = seedPendingWorkout(beforeDeath)
+            val active = assertNotNull(beforeDeath.store.currentActiveWorkout())
+            val exercise = active.exercises.single()
+            val loggedSet = exercise.sets.single()
+            val logging = SetLoggingUseCases(beforeDeath.store, beforeDeath.store, beforeDeath.store)
+            logging.editLoggedSet(activeId, loggedSet.id, reps = 7, weight = WeightKg(55.0), now = nativeInstant(1_500))
+                .nativeSuccess()
+
+            fixture.closeConnections()
+            val afterDeath = fixture.openConnection()
+
+            val restored = assertNotNull(afterDeath.store.currentActiveWorkout())
+            assertEquals(activeId, restored.id)
+            assertEquals(7, restored.exercises.single().sets.single().reps)
+            assertEquals(55.0, restored.exercises.single().sets.single().weight?.value)
+
+            val first = afterDeath.store.finishActiveWorkout(activeId, nativeInstant(2_000)).nativeSuccess()
+            val retry = afterDeath.store.finishActiveWorkout(activeId, nativeInstant(3_000)).nativeSuccess()
+
+            assertTrue(first.newlyCompleted)
+            assertFalse(retry.newlyCompleted)
+            assertEquals(first.workout.id, retry.workout.id)
+            assertEquals(7, first.workout.exercises.single().loggedSets.single().reps)
+            assertEquals(55.0, first.workout.exercises.single().loggedSets.single().weight?.value)
+            assertEquals(listOf(first.workout.id), afterDeath.store.completedWorkouts().map { it.id })
+            assertEquals(1, afterDeath.store.loadFullAccess().completedFreeWorkouts)
+            assertNull(afterDeath.store.currentActiveWorkout())
+        }
+    }
+
+    @Test(timeout = 30_000)
     fun paidCompletionDoesNotSpendTrialAllowanceOrChargeOnLaterRetry() = runBlocking {
         NativeBackupDatabaseFixture().use { fixture ->
             val local = fixture.primary
@@ -143,7 +177,7 @@ class NativeWorkoutCompletionAccountingTest {
     }
 
     @Test(timeout = 30_000)
-    fun receiptsSurviveBackupRestoreAndImportedHistoryDoesNotSpendTrialAllowance() = runBlocking {
+    fun restorePreservesReceiptsAndAppliesHistoryFloorWithoutChargingRetries() = runBlocking {
         NativeBackupDatabaseFixture().use { sourceFixture ->
             val source = sourceFixture.primary
             val sourceId = seedPendingWorkout(source)
@@ -168,13 +202,13 @@ class NativeWorkoutCompletionAccountingTest {
 
                 assertNull(local.store.completedWorkout(localCompletion.workout.id))
                 assertEquals(incoming.completedWorkouts.map { it.id }.toSet(), local.store.completedWorkouts().map { it.id.value }.toSet())
-                assertEquals(accessBefore, local.store.loadFullAccess())
+                assertEquals(accessBefore.copy(completedFreeWorkouts = 2), local.store.loadFullAccess())
                 assertEquals(receiptBefore, local.database.localCompletionQueriesQueries
                     .selectCompletionReceipt(localId.value).executeAsOneOrNull())
                 val importedRetry = local.store.finishActiveWorkout(sourceId, nativeInstant(9_000)).nativeSuccess()
                 assertFalse(importedRetry.newlyCompleted)
                 assertEquals(imported.workout.id, importedRetry.workout.id)
-                assertEquals(1, local.store.loadFullAccess().completedFreeWorkouts)
+                assertEquals(2, local.store.loadFullAccess().completedFreeWorkouts)
             }
 
             NativeBackupDatabaseFixture().use { freshFixture ->
@@ -182,12 +216,12 @@ class NativeWorkoutCompletionAccountingTest {
                 // Do not initialize access through a read before import: restore owns preserving local accounting.
                 fresh.backup.restore(fresh.backup.decodePackage(encoded).nativeSuccess()).nativeSuccess()
                 assertEquals(2, fresh.store.completedWorkouts().size)
-                assertEquals(0, fresh.store.loadFullAccess().completedFreeWorkouts)
+                assertEquals(2, fresh.store.loadFullAccess().completedFreeWorkouts)
                 assertFalse(fresh.store.loadFullAccess().lifetimeUnlocked)
                 val retry = fresh.store.finishActiveWorkout(sourceId, nativeInstant(9_000)).nativeSuccess()
                 assertFalse(retry.newlyCompleted)
                 assertEquals(imported.workout.id, retry.workout.id)
-                assertEquals(0, fresh.store.loadFullAccess().completedFreeWorkouts)
+                assertEquals(2, fresh.store.loadFullAccess().completedFreeWorkouts)
             }
         }
     }

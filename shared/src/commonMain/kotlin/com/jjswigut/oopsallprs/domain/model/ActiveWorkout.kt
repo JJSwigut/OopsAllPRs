@@ -20,10 +20,17 @@ data class ActiveWorkout(
 ) {
     fun loggedSets(): List<ExerciseSet> = exercises.flatMap { it.sets }.filter { it.isLogged }
 
-    fun effectiveStartedAt(startTimerWithFirstSet: Boolean): Instant =
-        if (startTimerWithFirstSet) {
-            loggedSets().mapNotNull(ExerciseSet::loggedAt).minOrNull() ?: startedAt
+    fun effectiveStartedAt(startTimerWithFirstSet: Boolean): Instant {
+        return if (startTimerWithFirstSet) {
+            val first = loggedSets().minByOrNull { it.loggedAt!! }
+            val loggedAt = first?.loggedAt ?: return startedAt
+            if (first.setKind == SetKind.TIMED && first.durationMs != null) {
+                // Time spent on an opening warm-up counts, but never backdate before workout creation.
+                val sinceStart = (loggedAt.toEpochMilliseconds() - startedAt.toEpochMilliseconds()).coerceAtLeast(0L)
+                Instant.fromEpochMilliseconds(loggedAt.toEpochMilliseconds() - first.durationMs.coerceIn(0L, sinceStart))
+            } else loggedAt
         } else {
             startedAt
         }
+    }
 }

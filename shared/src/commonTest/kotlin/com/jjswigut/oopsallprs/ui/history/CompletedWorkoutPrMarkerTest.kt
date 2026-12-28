@@ -34,6 +34,7 @@ class CompletedWorkoutPrMarkerTest {
         )
 
         assertEquals(1, summary.prCount)
+        assertEquals(1, summary.baselineCount)
         val marker = summary.exercises.first().setRows.single().prMarkers.single()
         assertEquals(PersonalRecordKind.WEIGHT_FOR_REPS, marker.kind)
         assertTrue(marker.label.contains("PR"))

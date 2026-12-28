@@ -1,5 +1,6 @@
 package com.jjswigut.oopsallprs.data.backup
 
+import com.jjswigut.oopsallprs.domain.model.FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT
 import com.jjswigut.oopsallprs.domain.model.LoggingConfiguration
 import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationSource
 import com.jjswigut.oopsallprs.domain.model.WeightUnit
@@ -8,6 +9,9 @@ internal object BackupPackageValidator {
     fun validate(pkg: BackupPackage) {
         require(pkg.formatVersion in BACKUP_FORMAT_VERSION_V1..BACKUP_FORMAT_VERSION) {
             "Backup format version is invalid"
+        }
+        require(pkg.trialWorkoutsUsed == null || pkg.trialWorkoutsUsed in 0..FULL_ACCESS_FREE_COMPLETED_WORKOUT_LIMIT) {
+            "Backup trial workout count is invalid"
         }
         require(pkg.deviceId.isNotBlank()) { "Backup is missing device metadata" }
         require(pkg.lastLocalRevision.isNotBlank()) { "Backup is missing revision metadata" }
@@ -141,6 +145,11 @@ internal object BackupPackageValidator {
         }
         pkg.activeUxSession?.let { ux ->
             ux.toDomain()
+            ux.recoveryOriginExerciseId?.let { origin ->
+                require(origin in activeExerciseIds && ux.focusedExerciseInstanceId != null && origin != ux.focusedExerciseInstanceId) {
+                    "Active recovery references an invalid exercise"
+                }
+            }
             require(ux.activeWorkoutId == active?.id) { "Active UX state references an unknown workout" }
             require(ux.focusedExerciseInstanceId == null || ux.focusedExerciseInstanceId in activeExerciseIds) {
                 "Active UX state references an unknown exercise"
@@ -149,6 +158,7 @@ internal object BackupPackageValidator {
         requireUnique(pkg.activeSetDrafts.map { it.draftId }, "draft IDs")
         pkg.activeSetDrafts.forEach { draft ->
             draft.toDomain()
+            require(draft.timerTargetMs == null || draft.timerTargetMs > 0L) { "Invalid timer target" }
             require(draft.activeWorkoutId == active?.id) { "Draft ${draft.draftId} references an unknown workout" }
             require(draft.exerciseInstanceId in activeExerciseIds) { "Draft ${draft.draftId} references an unknown exercise" }
             require(draft.captureConfigurationId in configurations) {

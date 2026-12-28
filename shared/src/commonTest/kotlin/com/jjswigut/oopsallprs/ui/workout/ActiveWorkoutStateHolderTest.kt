@@ -114,7 +114,7 @@ class ActiveWorkoutStateHolderTest {
         val block = holder.state.value.workout?.exerciseBlocks?.single()
         assertEquals(exercise.id, block?.exerciseInstanceId)
         assertEquals(5, block?.draft?.reps)
-        assertNotNull(block?.draft?.weight)
+        assertNull(block?.draft?.weight)
     }
 
     @Test
@@ -151,6 +151,7 @@ class ActiveWorkoutStateHolderTest {
         val holder = ActiveWorkoutStateHolder(harness.setLogging, harness.lifecycle)
         holder.hydrate(workout.id)
         holder.updateDraftReps(exercise.id, 8)
+        holder.updateDraftWeight(exercise.id, com.jjswigut.oopsallprs.domain.model.WeightKg(100.0))
 
         holder.confirmDraft(exercise.id).successValue()
 
@@ -330,6 +331,7 @@ class ActiveWorkoutStateHolderTest {
         assertEquals(listOf("Circuit", "Circuit"), grouped.map { it.groupLabel })
         assertEquals(listOf(3, 3), grouped.map { it.groupRounds })
 
+        holder.updateDraftWeight(first.id, com.jjswigut.oopsallprs.domain.model.WeightKg(100.0))
         holder.confirmDraft(first.id).successValue()
 
         assertEquals(second.id, holder.state.value.workout?.focus?.exerciseInstanceId)

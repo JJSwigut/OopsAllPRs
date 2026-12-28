@@ -234,6 +234,23 @@ class InMemoryFoundationStore :
         return foundationSuccess(draft)
     }
 
+    override suspend fun endRecoveryDraft(
+        workoutId: FoundationId,
+        exerciseId: FoundationId,
+        completed: Boolean,
+        now: kotlinx.datetime.Instant
+    ) {
+        val session = activeUxSessions[workoutId] ?: return
+        if (session.recoveryOriginExerciseId == null || session.focusedExerciseInstanceId != exerciseId) return
+        super<ActiveWorkoutUxRepository>.endRecoveryDraft(workoutId, exerciseId, completed, now)
+        if (!completed && activeSetDrafts.values.none { it.exerciseInstanceId == exerciseId }) {
+            val workout = activeWorkouts[workoutId] ?: return
+            activeWorkouts[workoutId] = workout.copy(
+                exercises = workout.exercises.filterNot { it.id == exerciseId && it.sets.isEmpty() }
+            )
+        }
+    }
+
     override suspend fun clearExerciseDrafts(
         activeWorkoutId: FoundationId,
         exerciseInstanceId: FoundationId
@@ -333,7 +350,8 @@ class InMemoryFoundationStore :
 
     override suspend fun saveSeedItems(
         items: List<ExerciseCatalogItem>,
-        import: ExerciseSeedImport
+        import: ExerciseSeedImport,
+        loggingDefaultsOnly: Set<String>
     ): FoundationResult<ExerciseSeedImport> {
         items.forEach { item ->
             immutableConfigurationConflict(item.defaultLoggingConfiguration)?.let {
@@ -344,7 +362,15 @@ class InMemoryFoundationStore :
             loggingConfigurationById[item.defaultLoggingConfiguration.id] = item.defaultLoggingConfiguration
             val existing = exercises[item.canonicalName]
             if (existing == null || !existing.isUserCreated) {
-                exercises[item.canonicalName] = if (existing == null) {
+                exercises[item.canonicalName] = if (existing != null && item.canonicalName in loggingDefaultsOnly) {
+                    if (existing.defaultLoggingConfiguration == LegacyLoggingConfigurations.weighted) {
+                        existing.copy(
+                            defaultLoggingConfiguration = item.defaultLoggingConfiguration,
+                            definitionRevision = ExerciseDefinitionRevision(existing.definitionRevision.value + 1L),
+                            updatedAt = item.updatedAt
+                        )
+                    } else existing
+                } else if (existing == null) {
                     item.copy(
                         isUserCreated = false,
                         origin = ExerciseDefinitionOrigin.SEED

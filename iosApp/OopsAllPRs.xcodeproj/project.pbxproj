@@ -11,6 +11,7 @@
 		100000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000012 /* ContentView.swift */; };
 		100000000000000000000003 /* StoreKitFullAccessBillingAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000013 /* StoreKitFullAccessBillingAdapter.swift */; };
 		100000000000000000000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000014 /* Assets.xcassets */; };
+		100000000000000000000005 /* WorkoutVoiceAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000016 /* WorkoutVoiceAdapter.swift */; };
 		200000000000000000000001 /* RestActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* RestActivityAttributes.swift */; };
 		200000000000000000000002 /* RestLiveActivityCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* RestLiveActivityCoordinator.swift */; };
 		200000000000000000000003 /* RestTimerLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* RestTimerLiveActivity.swift */; };
@@ -58,6 +59,7 @@
 		100000000000000000000013 /* StoreKitFullAccessBillingAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitFullAccessBillingAdapter.swift; sourceTree = "<group>"; };
 		100000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		100000000000000000000015 /* FullAccess.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = FullAccess.storekit; sourceTree = "<group>"; };
+		100000000000000000000016 /* WorkoutVoiceAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutVoiceAdapter.swift; sourceTree = "<group>"; };
 		200000000000000000000011 /* RestActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestActivityAttributes.swift; sourceTree = "<group>"; };
 		200000000000000000000012 /* RestLiveActivityCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestLiveActivityCoordinator.swift; sourceTree = "<group>"; };
 		200000000000000000000013 /* RestTimerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerLiveActivity.swift; sourceTree = "<group>"; };
@@ -109,6 +111,7 @@
 				100000000000000000000011 /* OopsAllPRsApp.swift */,
 				100000000000000000000012 /* ContentView.swift */,
 				100000000000000000000013 /* StoreKitFullAccessBillingAdapter.swift */,
+				100000000000000000000016 /* WorkoutVoiceAdapter.swift */,
 				100000000000000000000015 /* FullAccess.storekit */,
 				200000000000000000000011 /* RestActivityAttributes.swift */,
 				200000000000000000000012 /* RestLiveActivityCoordinator.swift */,
@@ -306,6 +309,7 @@
 				100000000000000000000001 /* OopsAllPRsApp.swift in Sources */,
 				100000000000000000000002 /* ContentView.swift in Sources */,
 				100000000000000000000003 /* StoreKitFullAccessBillingAdapter.swift in Sources */,
+				100000000000000000000005 /* WorkoutVoiceAdapter.swift in Sources */,
 				200000000000000000000001 /* RestActivityAttributes.swift in Sources */,
 				200000000000000000000002 /* RestLiveActivityCoordinator.swift in Sources */,
 			);

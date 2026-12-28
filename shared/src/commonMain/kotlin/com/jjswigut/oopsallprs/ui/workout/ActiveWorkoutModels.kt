@@ -17,6 +17,8 @@ import com.jjswigut.oopsallprs.domain.model.LoggingConfigurationSource
 import com.jjswigut.oopsallprs.domain.model.MeasureKind
 import com.jjswigut.oopsallprs.domain.model.MeasureRequirement
 import com.jjswigut.oopsallprs.domain.model.OrderedPosition
+import com.jjswigut.oopsallprs.domain.model.PersonalRecord
+import com.jjswigut.oopsallprs.domain.model.ProgressEvidenceMetric
 import com.jjswigut.oopsallprs.domain.model.RestConfiguration
 import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.WeightKg
@@ -32,6 +34,7 @@ data class ActiveWorkoutView(
     val primaryAction: ActiveWorkoutPrimaryAction,
     val focus: ActiveWorkoutFocus? = null,
     val activeRest: ActiveRestTimerView? = null,
+    val activeRecovery: ActiveRecoveryView? = null,
     val errorMessage: String? = null
 )
 
@@ -41,6 +44,11 @@ enum class ActiveWorkoutPrimaryAction {
     RETRY_FAILED_SET,
     RESUME_DRAFT
 }
+
+data class ActiveRecoveryView(
+    val exerciseInstanceId: FoundationId,
+    val originExerciseInstanceId: FoundationId
+)
 
 data class MeasureInputUpdate<T>(
     val rawValue: String,
@@ -111,6 +119,7 @@ data class SetRowDraft(
     val effortInput: String? = null,
     val timerStartedAt: Instant? = null,
     val previewDurationMs: Long? = null,
+    val timerTargetMs: Long? = null,
     val isPending: Boolean = false,
     val inputError: String? = null,
     val inlineError: String? = null,
@@ -119,6 +128,14 @@ data class SetRowDraft(
     val isTimerRunning: Boolean = timerStartedAt != null
 
     fun effectiveDurationMs(): Long? = previewDurationMs ?: durationMs
+
+    // A selected preset can be logged directly. Once started, always log measured time.
+    val unstartedTarget: Long?
+        get() = timerTargetMs?.takeIf { !isTimerRunning && (durationMs ?: 0L) == 0L }
+
+    fun durationAt(now: Instant): Long? = timerStartedAt?.let {
+        (durationMs ?: 0L) + (now.toEpochMilliseconds() - it.toEpochMilliseconds()).coerceAtLeast(0L)
+    } ?: durationMs
 }
 
 data class LoggedSetRow(
@@ -148,6 +165,29 @@ data class ActiveWorkoutFocus(
     val draftId: FoundationId,
     val updatedAt: Instant
 )
+
+internal fun latestWorkoutRecords(
+    records: List<PersonalRecord>,
+    exerciseCatalogId: FoundationId
+): List<PersonalRecord> = records
+    .asSequence()
+    .filter { it.exerciseCatalogId == exerciseCatalogId }
+    .groupBy { record ->
+        val repsBucket = record.reps.takeIf {
+            record.metricCode.value == ProgressEvidenceMetric.WEIGHT_FOR_REPS.wireCode.value
+        }
+        record.metricCode.value to repsBucket
+    }
+    .values
+    .mapNotNull { bucket ->
+        bucket.maxWithOrNull(
+            compareBy<PersonalRecord> { it.achievedAt }
+                .thenBy { it.createdAt }
+                .thenBy { it.id.value }
+        )
+    }
+    .sortedWith(compareBy({ it.metricCode.value }, { it.reps ?: 0 }))
+    .toList()
 
 data class ActiveRestTimerView(
     val originSetId: FoundationId?,
@@ -353,7 +393,7 @@ private fun ActiveExercise.defaultDraft(loggedRows: List<LoggedSetRow>): SetRowD
         reps = (planned?.reps ?: last?.reps ?: 5).takeIf { MeasureKind.REPETITIONS in enabledMeasures },
         weight = when {
             loadSpec == null -> null
-            loadSpec.requirement == MeasureRequirement.REQUIRED -> planned?.weight ?: last?.weight ?: WeightKg(0.0)
+            loadSpec.requirement == MeasureRequirement.REQUIRED -> planned?.weight ?: last?.weight
             else -> (planned?.weight ?: last?.weight)?.takeIf { it.value > 0.0 }
         },
         durationMs = (planned?.durationMs ?: last?.durationMs).takeIf { MeasureKind.DURATION in enabledMeasures },

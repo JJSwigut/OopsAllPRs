@@ -155,6 +155,60 @@ class ProfileStoreOperationsTest {
     }
 
     @Test
+    fun passiveOfflineStoreStatusDoesNotBecomePurchaseOperationFailure() = runTest {
+        val store = InMemoryFoundationStore()
+        store.updateFullAccess {
+            it.copy(lastError = "Restore purchases is unavailable on this build.")
+        }.successValue()
+        val billing = ControlledStoreBilling()
+        val holder = holder(store, billing)
+
+        holder.refreshFullAccess()
+        val status = holder.state.value.fullAccessStatus
+        assertNull(status.error)
+        assertNull(status.storeOperationError)
+        assertFalse(status.hasPendingPurchase)
+    }
+
+    @Test
+    fun priceRefreshCannotRestartAnUnconfirmedPurchase() = runTest {
+        val billing = ControlledStoreBilling().apply {
+            purchase = { foundationFailure(FoundationError.Platform("Purchase is pending.")) }
+        }
+        val holder = holder(InMemoryFoundationStore(), billing)
+        holder.refreshStoreOffer()
+        assertIs<FoundationResult.Failure>(holder.purchaseLifetimeUnlock())
+        holder.refreshStoreOffer()
+        assertFalse(holder.state.value.fullAccessStatus.canPurchase)
+        assertIs<FoundationResult.Failure>(holder.purchaseLifetimeUnlock())
+        assertEquals(1, billing.purchases)
+
+        billing.restore = { foundationSuccess(FullAccessEntitlementSnapshot(lifetimeUnlocked = true)) }
+        holder.restorePurchases().successValue()
+        assertTrue(holder.state.value.fullAccessStatus.hasFullAccess)
+        assertFalse(holder.state.value.fullAccessStatus.hasPendingPurchase)
+    }
+
+    @Test
+    fun passivePendingPurchaseRemainsVisibleAndBlocksAnotherPurchase() = runTest {
+        val pendingMessage = "The purchase is taking longer than expected and may still complete. Check or restore access before purchasing again."
+        val store = InMemoryFoundationStore()
+        store.updateFullAccess { it.copy(lastError = pendingMessage) }.successValue()
+        val billing = ControlledStoreBilling()
+        val holder = holder(store, billing)
+
+        holder.refreshStoreOffer()
+        holder.refreshFullAccess()
+        val status = holder.state.value.fullAccessStatus
+        assertEquals(pendingMessage, status.error)
+        assertTrue(status.hasPendingPurchase)
+        assertFalse(status.canPurchase)
+        assertTrue(purchaseOperationMessage(status.error.orEmpty()).contains("Don't buy again"))
+        assertIs<FoundationResult.Failure>(holder.purchaseLifetimeUnlock())
+        assertEquals(0, billing.purchases)
+    }
+
+    @Test
     fun restoreWithoutOfferReportsNoPurchaseSeparatelyFromFailureAndAllowsRetry() = runTest {
         val billing = ControlledStoreBilling().apply { offers = { error("Must not load offers for restore") } }
         val holder = holder(InMemoryFoundationStore(), billing)
@@ -185,6 +239,7 @@ class ProfileStoreOperationsTest {
         billing.purchase = { foundationFailure(FoundationError.Platform("Purchase canceled")) }
         assertIs<FoundationResult.Failure>(holder.purchaseLifetimeUnlock())
         assertEquals("Purchase canceled", holder.state.value.fullAccessStatus.error)
+        assertEquals("Purchase canceled", holder.state.value.fullAccessStatus.storeOperationError)
         assertFalse(holder.state.value.fullAccessStatus.isStoreBusy)
         assertTrue(holder.state.value.fullAccessStatus.canPurchase)
 

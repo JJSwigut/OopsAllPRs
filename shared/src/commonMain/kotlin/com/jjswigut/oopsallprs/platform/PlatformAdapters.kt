@@ -17,6 +17,8 @@ expect class LocalSettingsStore(context: Any? = null) {
     fun putString(key: String, value: String)
 }
 
+expect val supportsRestSoundSetting: Boolean
+
 interface RestAlertScheduler {
     /**
      * Schedules the platform rest alert and optional outside-app surface. Platforms

@@ -12,10 +12,10 @@ import com.jjswigut.oopsallprs.data.repository.SqlSetLedgerRepository
 import com.jjswigut.oopsallprs.data.repository.SqlWorkoutRepository
 import com.jjswigut.oopsallprs.db.WorkoutDatabase
 import com.jjswigut.oopsallprs.dev.DeveloperSeedStateHolder
-import com.jjswigut.oopsallprs.dev.DeveloperSeedOutcome
 import com.jjswigut.oopsallprs.dev.DeveloperSeedUseCase
 import com.jjswigut.oopsallprs.domain.model.ActiveSessionState
 import com.jjswigut.oopsallprs.domain.model.FinishWorkoutOutcome
+import com.jjswigut.oopsallprs.domain.model.FoundationResult
 import com.jjswigut.oopsallprs.domain.usecase.ActivePrFeedbackUseCase
 import com.jjswigut.oopsallprs.domain.usecase.CompletedWorkoutCorrectionUseCase
 import com.jjswigut.oopsallprs.domain.usecase.ExerciseCatalogUseCases
@@ -45,6 +45,7 @@ import com.jjswigut.oopsallprs.platform.RestAlertScheduler
 import com.jjswigut.oopsallprs.di.createExerciseLoggingComposition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CancellationException
+import com.jjswigut.oopsallprs.ui.ai.AiWorkoutExchange
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.datetime.Clock
@@ -65,16 +66,17 @@ class AppState(
     val profile: ProfileStateHolder,
     private val fullAccess: FullAccessUseCases,
     val exerciseLoggingConfiguration: ExerciseLoggingConfigurationUseCases? = null,
-    val developerSeeds: DeveloperSeedStateHolder? = null
+    val developerSeeds: DeveloperSeedStateHolder? = null,
+    val aiWorkouts: AiWorkoutExchange? = null
 ) {
     private val _activeSession = MutableStateFlow<ActiveSessionState?>(null)
     val activeSession: StateFlow<ActiveSessionState?> = _activeSession
 
     suspend fun hydrate(now: Instant = Clock.System.now()) {
         exerciseCatalog.ensureSeeded(defaultExerciseSeedCsv())
-        val seedResult = developerSeeds?.loadProgressDemoIfEmpty()
-        if (seedResult?.outcome == DeveloperSeedOutcome.LOADED) {
-            fullAccess.enableDeveloperDemoAccess(now)
+        developerSeeds?.loadProgressDemoIfEmpty {
+            // The synthetic history exceeds the trial limit. SQL checks access on every set.
+            fullAccess.enableDeveloperDemoAccess(now) is FoundationResult.Success
         }
         val restored = workoutLifecycle.restoreActiveSession(now)
         _activeSession.value = restored
@@ -83,6 +85,34 @@ class AppState(
         restored?.activeWorkoutId?.let { activeWorkout.hydrate(it) }
         navigation.hydrate(restored, now)
         profile.hydrate()
+    }
+
+    internal suspend fun saveAndStartAiWorkout() {
+        val draft = routines.state.value.editorDraft ?: return
+        if (!draft.fromAi || !draft.canSave) return
+        val saved = routines.saveEditor()
+        if (saved !is FoundationResult.Success) return
+        workoutHome.hydrate()
+        // Route through the regular active-workout and trial checks. The saved
+        // routine stays available if starting it requires an unlock.
+        val started = workoutHome.launchTemplate(saved.value.id)
+        if (started is FoundationResult.Success) {
+            activeWorkout.hydrate(started.value.id)
+            refreshActiveSession()
+            navigation.presentActiveWorkout()
+        }
+    }
+
+    suspend fun startEmptyWorkout() {
+        when (val result = workoutHome.startEmpty()) {
+            is FoundationResult.Failure -> Unit
+            is FoundationResult.Success -> {
+                activeWorkout.hydrate(result.value.id)
+                refreshActiveSession()
+                exercisePicker.open(result.value.id)
+                navigation.presentActiveWorkout()
+            }
+        }
     }
 
     suspend fun refreshActiveSession(now: Instant = Clock.System.now()) {
@@ -182,7 +212,9 @@ class AppState(
                 activeUx = workouts,
                 preferences = store,
                 notifications = restAlertScheduler,
-                previousDefaults = previousDefaults
+                previousDefaults = previousDefaults,
+                exerciseCatalog = exerciseRepo,
+                loggingConfigurations = exerciseLogging.configurations
             )
             val setLogging = SetLoggingUseCases(
                 workouts = workouts,
@@ -215,7 +247,8 @@ class AppState(
                 activePrFeedback = activePrFeedback,
                 previousDefaults = previousDefaults,
                 configurationManagement = exerciseLogging.management,
-                preferences = store
+                preferences = store,
+                progress = progress
             )
             val exerciseCatalog = ExerciseCatalogUseCases(exerciseRepo, workouts, exerciseLogging.configurations)
             val developerSeeds = if (developerToolsEnabled) {
@@ -264,7 +297,8 @@ class AppState(
                 ),
                 fullAccess = fullAccess,
                 exerciseLoggingConfiguration = exerciseLogging.management,
-                developerSeeds = developerSeeds
+                developerSeeds = developerSeeds,
+                aiWorkouts = AiWorkoutExchange(workouts, exerciseRepo, store)
             )
         }
 

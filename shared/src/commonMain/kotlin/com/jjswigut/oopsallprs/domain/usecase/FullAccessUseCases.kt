@@ -131,7 +131,7 @@ class FullAccessUseCases(
             FullAccessGate.BACKUP_LINK,
             FullAccessGate.BACKUP_NOW,
             FullAccessGate.SYNC_NOW,
-            FullAccessGate.RESTORE_BACKUP -> state.canUsePaidDataTools()
+            FullAccessGate.RESTORE_LINKED_BACKUP -> state.canUsePaidDataTools()
         }
         return FullAccessGateResult(
             allowed = allowed,

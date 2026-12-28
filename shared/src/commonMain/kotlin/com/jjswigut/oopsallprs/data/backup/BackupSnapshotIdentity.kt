@@ -21,7 +21,8 @@ object BackupSnapshotIdentity {
         allowSpecialFloatingPointValues = true
     }
     private val envelopeFields = setOf(
-        "createdAt", "deviceId", "lastLocalRevision", "appSchemaVersion", "formatVersion", "summary"
+        "createdAt", "deviceId", "lastLocalRevision", "appSchemaVersion", "formatVersion", "summary",
+        "trialWorkoutsUsed"
     )
 
     fun revision(pkg: BackupPackage): String {

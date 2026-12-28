@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.jjswigut.oopsallprs.db.WorkoutDatabase
 import com.jjswigut.oopsallprs.data.LoggingConfigurationIdentity
+import com.jjswigut.oopsallprs.data.exercise.ExerciseSeedIngestion
 import com.jjswigut.oopsallprs.domain.model.ActiveExercise
 import com.jjswigut.oopsallprs.domain.model.ActiveWorkout
 import com.jjswigut.oopsallprs.domain.model.Effort
@@ -40,6 +41,7 @@ import com.jjswigut.oopsallprs.domain.model.SetKind
 import com.jjswigut.oopsallprs.domain.model.UserExerciseConfiguration
 import com.jjswigut.oopsallprs.domain.model.WeightKg
 import com.jjswigut.oopsallprs.domain.validation.FoundationError
+import com.jjswigut.oopsallprs.testing.SAMPLE_CSV
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.test.runTest
@@ -51,6 +53,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SqlLoggingConfigurationPersistenceTest {
+    @Test
+    fun refreshingBandLoggingDefaultPreservesSavedUserConfigurationWithForeignKeysEnabled() = runTest {
+        val harness = SqlFoundationStoreTestHarness()
+        harness.driver.executeStatement("PRAGMA foreign_keys = ON")
+        val repositories = harness.repositories()
+        val store = repositories.store
+        val csv = SAMPLE_CSV + "Band Face Pull,Shoulders,Resistance Band,Pull,Strength,Beginner,Upper\n"
+        val seed = ExerciseSeedIngestion(store).ingest(csv).successValue()
+        val exercise = store.all().single { it.displayName == "Band Face Pull" }
+        store.saveSeedItems(listOf(exercise.copy(defaultLoggingConfiguration = LegacyLoggingConfigurations.weighted)), seed)
+            .successValue()
+        store.saveLoggingConfiguration(customConfiguration).successValue()
+        val userDefault = UserExerciseConfiguration(
+            exerciseDefinitionId = exercise.id,
+            configuration = customConfiguration,
+            basedOnDefinitionRevision = exercise.definitionRevision,
+            configuredAt = instant(3_000)
+        )
+        store.saveUserExerciseConfiguration(userDefault).successValue()
+
+        assertEquals(1, assertNotNull(repositories.exerciseCatalog.ensureSeeded(csv).successValue()).rowCount)
+        assertEquals(exercise.defaultLoggingConfiguration, store.exercise(exercise.id)?.defaultLoggingConfiguration)
+        assertEquals(userDefault, store.userExerciseConfiguration(exercise.id))
+    }
+
     @Test
     fun freshDatabaseSeedsLegacyConfigurationsAndRoundTripsOrderedContent() = runTest {
         val harness = SqlFoundationStoreTestHarness()

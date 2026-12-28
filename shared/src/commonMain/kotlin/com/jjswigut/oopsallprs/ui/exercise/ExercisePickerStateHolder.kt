@@ -14,8 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
 data class ExercisePickerState(
     val activeWorkoutId: FoundationId? = null,
     val isOpen: Boolean = false,
+    val duringRest: Boolean = false,
     val query: String = "",
     val recentResults: List<ExercisePickerResultRow> = emptyList(),
+    val suggestedResults: List<ExercisePickerResultRow> = emptyList(),
     val results: List<ExercisePickerResultRow> = emptyList(),
     val customDraft: CustomExerciseDraft = CustomExerciseDraft(),
     val isCreatingCustom: Boolean = false,
@@ -30,16 +32,31 @@ class ExercisePickerStateHolder(
     private val _state = MutableStateFlow(ExercisePickerState())
     val state: StateFlow<ExercisePickerState> = _state
 
-    suspend fun open(activeWorkoutId: FoundationId) {
-        val recentRows = catalog.recentResults().map { it.toPickerRow() }
+    suspend fun open(activeWorkoutId: FoundationId, duringRest: Boolean = false) {
+        val recentRows = catalog.recentResults()
+            .filter { it.archivedAt == null && (!duringRest || it.loggingMode == ExerciseLoggingMode.TIMED) }
+            .map { it.toPickerRow() }
         val recentIds = recentRows.map { it.exerciseCatalogId }.toSet()
-        val rows = catalog.defaultResults()
+        val allRows = catalog.defaultResults().filter { it.archivedAt == null && (!duringRest || it.loggingMode == ExerciseLoggingMode.TIMED) }
+        val suggestedRows = if (recentRows.isEmpty() || duringRest) {
+            val byCanonicalName = allRows.associateBy { it.canonicalName }
+            val suggestions = if (duringRest) RECOVERY_ACTIVITIES else COMMON_FIRST_WORKOUT_EXERCISES
+            suggestions.mapNotNull(byCanonicalName::get)
+                .filterNot { it.id in recentIds }
+                .distinctBy { it.id }
+                .map { it.toPickerRow() }
+        } else {
+            emptyList()
+        }
+        val rows = allRows
             .filterNot { it.id in recentIds }
             .map { it.toPickerRow() }
         _state.value = ExercisePickerState(
             activeWorkoutId = activeWorkoutId,
             isOpen = true,
+            duringRest = duringRest,
             recentResults = recentRows,
+            suggestedResults = suggestedRows,
             results = rows
         )
     }
@@ -48,15 +65,18 @@ class ExercisePickerStateHolder(
         val activeWorkoutId = _state.value.activeWorkoutId
         val trimmed = query.trim()
         if (trimmed.isEmpty() && activeWorkoutId != null) {
-            open(activeWorkoutId)
+            open(activeWorkoutId, _state.value.duringRest)
             _state.value = _state.value.copy(query = query)
             return
         }
-        val rows = catalog.search(trimmed).map { it.toPickerRow() }
+        val rows = catalog.search(trimmed)
+            .filter { !_state.value.duringRest || it.loggingMode == ExerciseLoggingMode.TIMED }
+            .map { it.toPickerRow() }
         _state.value = _state.value.copy(
             activeWorkoutId = activeWorkoutId,
             query = query,
             recentResults = emptyList(),
+            suggestedResults = emptyList(),
             results = rows,
             isCreatingCustom = false,
             errorMessage = null
@@ -85,7 +105,11 @@ class ExercisePickerStateHolder(
         val initialName = _state.value.query.takeIf { it.isNotBlank() }.orEmpty()
         _state.value = _state.value.copy(
             isCreatingCustom = true,
-            customDraft = _state.value.customDraft.copy(name = initialName),
+            customDraft = if (_state.value.duringRest) {
+                CustomExerciseDraft(initialName, ExerciseLoggingMode.TIMED)
+            } else {
+                _state.value.customDraft.copy(name = initialName)
+            },
             errorMessage = null
         )
     }
@@ -128,7 +152,11 @@ class ExercisePickerStateHolder(
             _state.value = _state.value.copy(isSaving = false, errorMessage = error.message)
             return foundationFailure(error)
         }
-        val result = activeWorkout.addExercise(workoutId, row.toReference())
+        val result = if (_state.value.duringRest) {
+            activeWorkout.addActiveRecovery(row.toReference())
+        } else {
+            activeWorkout.addExercise(workoutId, row.toReference())
+        }
         return when (result) {
             is FoundationResult.Failure -> {
                 _state.value = _state.value.copy(isSaving = false, errorMessage = result.error.message)
@@ -139,5 +167,18 @@ class ExercisePickerStateHolder(
                 foundationSuccess(result.value)
             }
         }
+    }
+
+    private companion object {
+        val RECOVERY_ACTIVITIES = listOf("jump rope", "stationary bike", "plank")
+        val COMMON_FIRST_WORKOUT_EXERCISES = listOf(
+            "bench press",
+            "stationary bike",
+            "jump rope",
+            "back squat",
+            "deadlift",
+            "plank",
+            "pull-up"
+        )
     }
 }
